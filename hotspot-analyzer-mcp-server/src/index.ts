@@ -9,6 +9,7 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 
 import { HotspotAnalyzer } from "./services/analyzer.js";
+import { initLogger, SDLCLogger } from "./services/logger.js";
 import {
   AnalyzeHotspotsSchema,
   GetFileHotspotSchema,
@@ -26,6 +27,14 @@ import {
   GetFileAuthorsSchema,
   FindInactiveOwnersSchema
 } from "./schemas/analyzer.js";
+
+// Initialize logger
+const logger: SDLCLogger = initLogger('hotspot-analyzer');
+
+// Helper to extract project name from repo path
+function getProjectName(repoPath: string): string {
+  return repoPath.split('/').filter(Boolean).pop() || 'unknown';
+}
 
 // Tool definitions
 const tools: Tool[] = [
@@ -258,7 +267,22 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       case "hotspot_analyze": {
         const input = AnalyzeHotspotsSchema.parse(args);
         const analyzer = getAnalyzer(input.repoPath);
+        const projectName = getProjectName(input.repoPath);
+
         const result = await analyzer.analyzeHotspots(input.days, input.limit, input.includeStable);
+
+        // Log hotspots detected
+        for (const h of result.slice(0, 5)) {
+          logger.logHotspotDetected(
+            projectName,
+            input.repoPath,
+            h.path,
+            (h.churnScore + h.complexityScore + h.bugProneness) / 3,
+            h.changeFrequency,
+            h.complexityScore,
+            h.bugProneness > 0.5 ? 1 : 0
+          );
+        }
 
         return {
           content: [{
@@ -530,6 +554,17 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       isError: true
     };
   }
+});
+
+// Cleanup on exit
+process.on("SIGINT", async () => {
+  await logger.close();
+  process.exit(0);
+});
+
+process.on("SIGTERM", async () => {
+  await logger.close();
+  process.exit(0);
 });
 
 // Start server

@@ -10,6 +10,7 @@ import {
 
 import { ContextOrchestrator } from "./services/orchestrator.js";
 import { getTokenizer } from "./services/tokenizer.js";
+import { initLogger, SDLCLogger } from "./services/logger.js";
 import {
   PlanContextSchema,
   GetContextSchema,
@@ -18,6 +19,14 @@ import {
   ChunkFileSchema,
   EstimateTokensSchema
 } from "./schemas/context.js";
+
+// Initialize logger
+const logger: SDLCLogger = initLogger('context-orchestrator');
+
+// Helper to extract project name from repo path
+function getProjectName(repoPath: string): string {
+  return repoPath.split('/').filter(Boolean).pop() || 'unknown';
+}
 
 // Tool definitions
 const tools: Tool[] = [
@@ -147,12 +156,24 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       case "context_plan": {
         const input = PlanContextSchema.parse(args);
         const orchestrator = getOrchestrator(input.repoPath);
+        const projectName = getProjectName(input.repoPath);
+
         const plan = await orchestrator.planContext(
           input.taskDescription,
           input.targetFiles || [],
           input.relevantSymbols || [],
           input.maxTokens,
           input.priority
+        );
+
+        // Log context plan creation
+        logger.logContextPlanCreated(
+          projectName,
+          input.repoPath,
+          input.taskDescription,
+          plan.prioritizedFiles.length,
+          plan.estimatedTokens,
+          plan.strategy
         );
 
         return {
@@ -177,6 +198,9 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       case "context_get": {
         const input = GetContextSchema.parse(args);
         const orchestrator = getOrchestrator(input.repoPath);
+        const projectName = getProjectName(input.repoPath);
+        const startTime = Date.now();
+
         const result = await orchestrator.getContext(
           input.taskDescription,
           input.targetFiles || [],
@@ -185,6 +209,18 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
           input.strategy,
           input.includeTests,
           input.includeDependencies
+        );
+
+        const durationMs = Date.now() - startTime;
+
+        // Log context retrieval
+        logger.logContextRetrieved(
+          projectName,
+          input.repoPath,
+          result.totalTokens,
+          typeof result.filesIncluded === 'number' ? result.filesIncluded : result.chunks?.length || 0,
+          result.strategy,
+          durationMs
         );
 
         // Return chunks with content
@@ -297,12 +333,14 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
 });
 
 // Cleanup on exit
-process.on("SIGINT", () => {
+process.on("SIGINT", async () => {
+  await logger.close();
   getTokenizer().free();
   process.exit(0);
 });
 
-process.on("SIGTERM", () => {
+process.on("SIGTERM", async () => {
+  await logger.close();
   getTokenizer().free();
   process.exit(0);
 });

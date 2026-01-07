@@ -9,6 +9,7 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 
 import { RepoIndexer } from "./services/indexer.js";
+import { initLogger, SDLCLogger } from "./services/logger.js";
 import {
   IndexRepoSchema,
   GetIndexStatusSchema,
@@ -21,6 +22,14 @@ import {
   AnalyzeFileSchema,
   SearchCodeSchema
 } from "./schemas/indexer.js";
+
+// Initialize logger
+const logger: SDLCLogger = initLogger('repo-indexer');
+
+// Helper to extract project name from repo path
+function getProjectName(repoPath: string): string {
+  return repoPath.split('/').filter(Boolean).pop() || 'unknown';
+}
 
 // Tool definitions
 const tools: Tool[] = [
@@ -192,7 +201,29 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       case "repo_index": {
         const input = IndexRepoSchema.parse(args);
         const indexer = getIndexer(input.repoPath);
+        const projectName = getProjectName(input.repoPath);
+        const startTime = Date.now();
+
+        // Log indexing started
+        logger.logRepoIndexingStarted(
+          projectName,
+          input.repoPath,
+          input.languages || ['typescript', 'javascript', 'python', 'go']
+        );
+
         const result = await indexer.indexRepository(input);
+        const durationMs = Date.now() - startTime;
+
+        // Log indexing completed
+        const stats = (result.stats as unknown) as Record<string, unknown> || {};
+        logger.logRepoIndexingCompleted(
+          projectName,
+          input.repoPath,
+          (stats.files as number) || (stats.filesIndexed as number) || 0,
+          (stats.symbols as number) || (stats.symbolsFound as number) || 0,
+          durationMs
+        );
+
         return {
           content: [{ type: "text", text: JSON.stringify(result, null, 2) }]
         };
@@ -264,7 +295,28 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       case "repo_analyze_impact": {
         const input = AnalyzeImpactSchema.parse(args);
         const indexer = getIndexer(input.repoPath);
+        const projectName = getProjectName(input.repoPath);
+
         const impact = indexer.analyzeImpact(input.changedFiles, input.depth, input.includeTests);
+
+        // Determine risk level based on impact
+        const impactResult = (impact as unknown) as Record<string, unknown>;
+        const impactedCount = (impactResult.directDependents as unknown[])?.length ||
+                              (impactResult.affectedFiles as unknown[])?.length ||
+                              (impactResult.impactedFiles as unknown[])?.length || 0;
+        let riskLevel: 'low' | 'medium' | 'high' | 'critical' = 'low';
+        if (impactedCount > 50) riskLevel = 'critical';
+        else if (impactedCount > 20) riskLevel = 'high';
+        else if (impactedCount > 5) riskLevel = 'medium';
+
+        // Log impact analysis
+        logger.logImpactAnalysis(
+          projectName,
+          input.repoPath,
+          input.changedFiles,
+          impactedCount,
+          riskLevel
+        );
 
         return {
           content: [{ type: "text", text: JSON.stringify(impact, null, 2) }]
@@ -313,14 +365,16 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
 });
 
 // Cleanup on exit
-process.on("SIGINT", () => {
+process.on("SIGINT", async () => {
+  await logger.close();
   for (const indexer of indexerCache.values()) {
     indexer.close();
   }
   process.exit(0);
 });
 
-process.on("SIGTERM", () => {
+process.on("SIGTERM", async () => {
+  await logger.close();
   for (const indexer of indexerCache.values()) {
     indexer.close();
   }

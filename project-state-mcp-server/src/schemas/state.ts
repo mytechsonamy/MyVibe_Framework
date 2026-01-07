@@ -4,6 +4,11 @@ import { z } from "zod";
 // ENUMS AS ZOD
 // ============================================================================
 
+export const ProjectTypeSchema = z.enum([
+  "GREENFIELD",
+  "BROWNFIELD"
+]);
+
 export const PhaseTypeSchema = z.enum([
   "REQUIREMENTS",
   "ARCHITECTURE", 
@@ -66,6 +71,13 @@ export const QualityGateLevelSchema = z.enum([
   "L7_REGRESSION_TESTING"
 ]);
 
+export const SprintStatusSchema = z.enum([
+  "PLANNED",
+  "ACTIVE",
+  "COMPLETED",
+  "CANCELLED"
+]);
+
 // ============================================================================
 // PROJECT SCHEMAS
 // ============================================================================
@@ -74,7 +86,29 @@ export const CreateProjectSchema = z.object({
   name: z.string().min(1).max(200).describe("Project name"),
   description: z.string().optional().describe("Project description"),
   techStack: z.array(z.string()).optional().describe("Technology stack (e.g., ['dotnet', 'react', 'postgresql'])"),
-  maxIterationsPerPhase: z.number().int().min(1).max(20).default(10).describe("Max iterations per phase before human escalation (can be updated in DB)")
+  maxIterationsPerPhase: z.number().int().min(1).max(20).default(10).describe("Max iterations per phase before human escalation (can be updated in DB)"),
+  // Project type - greenfield (new project) or brownfield (existing codebase)
+  type: ProjectTypeSchema.optional().default("GREENFIELD").describe("Project type: GREENFIELD for new projects, BROWNFIELD for existing codebases"),
+  // Brownfield-specific fields (required when type = BROWNFIELD)
+  existingRepoPath: z.string().optional().describe("Path to existing repository (required for BROWNFIELD projects)")
+}).strict();
+
+// Schema for linking brownfield analysis to a project
+export const LinkBrownfieldAnalysisSchema = z.object({
+  projectId: z.string().uuid().describe("Project UUID"),
+  repoIndexId: z.string().optional().describe("Repo indexer analysis ID"),
+  fingerprintId: z.string().optional().describe("Repo fingerprint analysis ID"),
+  sessionId: z.string().optional().describe("Session persistence ID"),
+  contextPlanId: z.string().optional().describe("Context orchestrator plan ID"),
+  analyzedTechStack: z.array(z.string()).optional().describe("Technologies detected during analysis"),
+  analyzedSymbolCount: z.number().int().optional().describe("Number of symbols indexed"),
+  analyzedFileCount: z.number().int().optional().describe("Number of files analyzed"),
+  hotspotCount: z.number().int().optional().describe("Number of hotspots detected")
+}).strict();
+
+// Schema for getting brownfield projects
+export const GetBrownfieldProjectsSchema = z.object({
+  status: z.enum(["ACTIVE", "PAUSED", "COMPLETED", "CANCELLED"]).optional().describe("Filter by project status")
 }).strict();
 
 export const GetProjectSchema = z.object({
@@ -223,11 +257,76 @@ export const RunQualityGateSchema = z.object({
 }).strict();
 
 // ============================================================================
+// SPRINT SCHEMAS
+// ============================================================================
+
+export const CreateSprintSchema = z.object({
+  projectId: z.string().uuid().describe("Project UUID"),
+  number: z.number().int().min(1).describe("Sprint number"),
+  name: z.string().optional().describe("Sprint name (e.g., 'Sprint 7 - Trading Engine')"),
+  goal: z.string().optional().describe("Sprint goal/objective"),
+  plannedStartDate: z.string().datetime().optional().describe("Planned start date (ISO 8601)"),
+  plannedEndDate: z.string().datetime().optional().describe("Planned end date (ISO 8601)"),
+  plannedStoryPoints: z.number().int().optional().describe("Total story points planned"),
+  teamCapacity: z.number().int().optional().describe("Team capacity in hours")
+}).strict();
+
+export const UpdateSprintSchema = z.object({
+  projectId: z.string().uuid().describe("Project UUID"),
+  sprintNumber: z.number().int().min(1).describe("Sprint number to update"),
+  status: SprintStatusSchema.optional().describe("Sprint status"),
+  name: z.string().optional().describe("Sprint name"),
+  goal: z.string().optional().describe("Sprint goal"),
+  actualStartDate: z.string().datetime().optional().describe("Actual start date"),
+  actualEndDate: z.string().datetime().optional().describe("Actual end date"),
+  completedStoryPoints: z.number().int().optional().describe("Story points completed"),
+  tasksCompleted: z.number().int().optional().describe("Tasks completed"),
+  tasksFailed: z.number().int().optional().describe("Tasks failed"),
+  tasksCarriedOver: z.number().int().optional().describe("Tasks carried to next sprint"),
+  retrospectiveNotes: z.string().optional().describe("Retrospective notes"),
+  whatWentWell: z.string().optional().describe("What went well"),
+  whatToImprove: z.string().optional().describe("What to improve"),
+  actionItems: z.string().optional().describe("Action items from retrospective")
+}).strict();
+
+export const GetSprintSchema = z.object({
+  projectId: z.string().uuid().describe("Project UUID"),
+  sprintNumber: z.number().int().min(1).optional().describe("Sprint number (omit for current sprint)")
+}).strict();
+
+export const GetSprintsSchema = z.object({
+  projectId: z.string().uuid().describe("Project UUID"),
+  status: SprintStatusSchema.optional().describe("Filter by sprint status")
+}).strict();
+
+export const StartSprintSchema = z.object({
+  projectId: z.string().uuid().describe("Project UUID"),
+  sprintNumber: z.number().int().min(1).describe("Sprint number to start")
+}).strict();
+
+export const CompleteSprintSchema = z.object({
+  projectId: z.string().uuid().describe("Project UUID"),
+  sprintNumber: z.number().int().min(1).describe("Sprint number to complete"),
+  retrospectiveNotes: z.string().optional().describe("Sprint retrospective notes"),
+  whatWentWell: z.string().optional().describe("What went well"),
+  whatToImprove: z.string().optional().describe("What to improve"),
+  actionItems: z.string().optional().describe("Action items")
+}).strict();
+
+export const AssignTaskToSprintSchema = z.object({
+  taskId: z.string().uuid().describe("Task UUID"),
+  projectId: z.string().uuid().describe("Project UUID"),
+  sprintNumber: z.number().int().min(1).describe("Sprint number to assign task to")
+}).strict();
+
+// ============================================================================
 // EXPORT TYPES
 // ============================================================================
 
 export type CreateProjectInput = z.infer<typeof CreateProjectSchema>;
 export type GetProjectInput = z.infer<typeof GetProjectSchema>;
+export type LinkBrownfieldAnalysisInput = z.infer<typeof LinkBrownfieldAnalysisSchema>;
+export type GetBrownfieldProjectsInput = z.infer<typeof GetBrownfieldProjectsSchema>;
 export type GetPhaseInput = z.infer<typeof GetPhaseSchema>;
 export type StartPhaseInput = z.infer<typeof StartPhaseSchema>;
 export type AdvancePhaseInput = z.infer<typeof AdvancePhaseSchema>;
@@ -245,3 +344,10 @@ export type CreateTaskInput = z.infer<typeof CreateTaskSchema>;
 export type UpdateTaskInput = z.infer<typeof UpdateTaskSchema>;
 export type GetTasksInput = z.infer<typeof GetTasksSchema>;
 export type RunQualityGateInput = z.infer<typeof RunQualityGateSchema>;
+export type CreateSprintInput = z.infer<typeof CreateSprintSchema>;
+export type UpdateSprintInput = z.infer<typeof UpdateSprintSchema>;
+export type GetSprintInput = z.infer<typeof GetSprintSchema>;
+export type GetSprintsInput = z.infer<typeof GetSprintsSchema>;
+export type StartSprintInput = z.infer<typeof StartSprintSchema>;
+export type CompleteSprintInput = z.infer<typeof CompleteSprintSchema>;
+export type AssignTaskToSprintInput = z.infer<typeof AssignTaskToSprintSchema>;

@@ -23,7 +23,16 @@ import {
   CreateTaskSchema,
   UpdateTaskSchema,
   GetTasksSchema,
-  RunQualityGateSchema
+  RunQualityGateSchema,
+  LinkBrownfieldAnalysisSchema,
+  GetBrownfieldProjectsSchema,
+  CreateSprintSchema,
+  UpdateSprintSchema,
+  GetSprintSchema,
+  GetSprintsSchema,
+  StartSprintSchema,
+  CompleteSprintSchema,
+  AssignTaskToSprintSchema
 } from "./schemas/state.js";
 
 // Create MCP Server
@@ -66,17 +75,37 @@ async function getCurrentPhase(projectId: string) {
 
 server.tool(
   "state_create_project",
-  "Create a new SDLC project with initial configuration",
+  "Create a new SDLC project with initial configuration. Supports both GREENFIELD (new) and BROWNFIELD (existing codebase) projects.",
   CreateProjectSchema.shape,
   async (params) => {
     try {
       const db = getDb();
+      const projectType = params.type || "GREENFIELD";
+
+      // Validate brownfield projects have existingRepoPath
+      if (projectType === "BROWNFIELD" && !params.existingRepoPath) {
+        return {
+          content: [{
+            type: "text",
+            text: JSON.stringify({
+              success: false,
+              error: "BROWNFIELD projects require 'existingRepoPath' to be specified",
+              hint: "Provide the path to the existing repository you want to analyze"
+            }, null, 2)
+          }],
+          isError: true
+        };
+      }
+
       const project = await db.project.create({
         data: {
           name: params.name,
           description: params.description,
           techStack: params.techStack || [],
           maxIterationsPerPhase: params.maxIterationsPerPhase || 5,
+          type: projectType,
+          existingRepoPath: params.existingRepoPath,
+          analyzedTechStack: [], // Will be populated by brownfield analysis
           // Create all phases upfront
           phases: {
             create: Object.keys(PHASE_CONFIGS).map(type => ({
@@ -88,8 +117,19 @@ server.tool(
         include: { phases: true }
       });
 
-      // 📊 LOG: Project created
+      // 📊 LOG: Project created with type
       logger.logProjectCreated(project.id, project.name, params.techStack || []);
+
+      // Log brownfield-specific event
+      if (projectType === "BROWNFIELD") {
+        logger.info('brownfield_project_created', {
+          project_id: project.id,
+          project_name: project.name,
+          project_type: projectType,
+          existing_repo_path: params.existingRepoPath,
+          message: `Brownfield project "${project.name}" created for existing codebase at ${params.existingRepoPath}`
+        });
+      }
 
       return {
         content: [{
@@ -99,11 +139,21 @@ server.tool(
             project: {
               id: project.id,
               name: project.name,
+              type: project.type,
               status: project.status,
               currentPhase: project.currentPhaseType,
+              existingRepoPath: project.existingRepoPath,
               phases: project.phases.map(p => ({ type: p.type, status: p.status }))
             },
-            message: `Project "${project.name}" created successfully. Start with REQUIREMENTS phase.`
+            message: projectType === "BROWNFIELD"
+              ? `Brownfield project "${project.name}" created. Next: Run repo analysis with state_link_brownfield_analysis after analyzing the codebase.`
+              : `Project "${project.name}" created successfully. Start with REQUIREMENTS phase.`,
+            nextSteps: projectType === "BROWNFIELD" ? [
+              "1. Run repo-indexer to analyze the codebase",
+              "2. Run context-orchestrator to create context plan",
+              "3. Call state_link_brownfield_analysis to link analysis results",
+              "4. Start REQUIREMENTS phase with sdlc_continue"
+            ] : undefined
           }, null, 2)
         }]
       };
@@ -175,6 +225,7 @@ server.tool(
       const summary = {
         id: project.id,
         name: project.name,
+        type: project.type,
         status: project.status,
         currentPhase: project.currentPhaseType,
         techStack: project.techStack,
@@ -189,7 +240,22 @@ server.tool(
         artifactCount: project.artifacts.length,
         agentCount: project.agents.length,
         createdAt: project.createdAt,
-        updatedAt: project.updatedAt
+        updatedAt: project.updatedAt,
+        // Brownfield-specific fields (only included for BROWNFIELD projects)
+        ...(project.type === "BROWNFIELD" && {
+          brownfield: {
+            existingRepoPath: project.existingRepoPath,
+            repoIndexId: project.repoIndexId,
+            fingerprintId: project.fingerprintId,
+            sessionId: project.sessionId,
+            contextPlanId: project.contextPlanId,
+            analyzedAt: project.analyzedAt,
+            analyzedTechStack: project.analyzedTechStack,
+            analyzedSymbolCount: project.analyzedSymbolCount,
+            analyzedFileCount: project.analyzedFileCount,
+            hotspotCount: project.hotspotCount
+          }
+        })
       };
 
       return {
@@ -1543,6 +1609,738 @@ server.tool(
 );
 
 // ============================================================================
+// BROWNFIELD PROJECT TOOLS
+// ============================================================================
+
+server.tool(
+  "state_link_brownfield_analysis",
+  "Link brownfield analysis results (repo-indexer, context-orchestrator, etc.) to a project. Call this after running brownfield analysis tools.",
+  LinkBrownfieldAnalysisSchema.shape,
+  async (params) => {
+    try {
+      const db = getDb();
+
+      // Verify project exists and is BROWNFIELD type
+      const project = await db.project.findUnique({
+        where: { id: params.projectId }
+      });
+
+      if (!project) {
+        return {
+          content: [{ type: "text", text: JSON.stringify({ success: false, error: "Project not found" }) }],
+          isError: true
+        };
+      }
+
+      if (project.type !== "BROWNFIELD") {
+        return {
+          content: [{
+            type: "text",
+            text: JSON.stringify({
+              success: false,
+              error: "This tool is only for BROWNFIELD projects",
+              projectType: project.type,
+              hint: "Create a BROWNFIELD project with state_create_project(type: 'BROWNFIELD', existingRepoPath: '...')"
+            }, null, 2)
+          }],
+          isError: true
+        };
+      }
+
+      // Build update data - only include fields that were provided
+      const updateData: Record<string, unknown> = {
+        analyzedAt: new Date()
+      };
+
+      if (params.repoIndexId) updateData.repoIndexId = params.repoIndexId;
+      if (params.fingerprintId) updateData.fingerprintId = params.fingerprintId;
+      if (params.sessionId) updateData.sessionId = params.sessionId;
+      if (params.contextPlanId) updateData.contextPlanId = params.contextPlanId;
+      if (params.analyzedTechStack) updateData.analyzedTechStack = params.analyzedTechStack;
+      if (params.analyzedSymbolCount !== undefined) updateData.analyzedSymbolCount = params.analyzedSymbolCount;
+      if (params.analyzedFileCount !== undefined) updateData.analyzedFileCount = params.analyzedFileCount;
+      if (params.hotspotCount !== undefined) updateData.hotspotCount = params.hotspotCount;
+
+      const updatedProject = await db.project.update({
+        where: { id: params.projectId },
+        data: updateData
+      });
+
+      // 📊 LOG: Brownfield analysis linked
+      logger.info('brownfield_analysis_linked', {
+        project_id: params.projectId,
+        project_name: project.name,
+        repo_index_id: params.repoIndexId,
+        fingerprint_id: params.fingerprintId,
+        session_id: params.sessionId,
+        context_plan_id: params.contextPlanId,
+        analyzed_symbol_count: params.analyzedSymbolCount,
+        analyzed_file_count: params.analyzedFileCount,
+        hotspot_count: params.hotspotCount,
+        analyzed_tech_stack: params.analyzedTechStack,
+        message: `Brownfield analysis linked to project "${project.name}"`
+      });
+
+      return {
+        content: [{
+          type: "text",
+          text: JSON.stringify({
+            success: true,
+            project: {
+              id: updatedProject.id,
+              name: updatedProject.name,
+              type: updatedProject.type,
+              existingRepoPath: updatedProject.existingRepoPath,
+              linkedAnalysis: {
+                repoIndexId: updatedProject.repoIndexId,
+                fingerprintId: updatedProject.fingerprintId,
+                sessionId: updatedProject.sessionId,
+                contextPlanId: updatedProject.contextPlanId,
+                analyzedAt: updatedProject.analyzedAt,
+                analyzedTechStack: updatedProject.analyzedTechStack,
+                analyzedSymbolCount: updatedProject.analyzedSymbolCount,
+                analyzedFileCount: updatedProject.analyzedFileCount,
+                hotspotCount: updatedProject.hotspotCount
+              }
+            },
+            message: `Brownfield analysis linked to project "${project.name}". Project is now ready for SDLC workflow.`,
+            nextStep: "Use sdlc_continue to start the REQUIREMENTS phase with codebase context."
+          }, null, 2)
+        }]
+      };
+    } catch (error) {
+      logger.error('error', { message: `Failed to link brownfield analysis: ${error}` });
+      return {
+        content: [{ type: "text", text: JSON.stringify({ success: false, error: String(error) }) }],
+        isError: true
+      };
+    }
+  }
+);
+
+server.tool(
+  "state_get_brownfield_projects",
+  "Get all BROWNFIELD projects with their analysis status. Useful for finding projects that need analysis or resuming work on existing codebases.",
+  GetBrownfieldProjectsSchema.shape,
+  async (params) => {
+    try {
+      const db = getDb();
+
+      const where: Record<string, unknown> = {
+        type: "BROWNFIELD"
+      };
+
+      if (params.status) {
+        where.status = params.status;
+      }
+
+      const projects = await db.project.findMany({
+        where,
+        include: {
+          phases: {
+            orderBy: { type: 'asc' }
+          }
+        },
+        orderBy: { updatedAt: 'desc' }
+      });
+
+      const projectSummaries = projects.map(p => ({
+        id: p.id,
+        name: p.name,
+        status: p.status,
+        currentPhase: p.currentPhaseType,
+        existingRepoPath: p.existingRepoPath,
+        createdAt: p.createdAt,
+        updatedAt: p.updatedAt,
+        analysisStatus: {
+          hasRepoIndex: !!p.repoIndexId,
+          hasFingerprint: !!p.fingerprintId,
+          hasSession: !!p.sessionId,
+          hasContextPlan: !!p.contextPlanId,
+          analyzedAt: p.analyzedAt,
+          isFullyAnalyzed: !!(p.repoIndexId && p.contextPlanId)
+        },
+        analysisMetrics: {
+          analyzedTechStack: p.analyzedTechStack,
+          symbolCount: p.analyzedSymbolCount,
+          fileCount: p.analyzedFileCount,
+          hotspotCount: p.hotspotCount
+        }
+      }));
+
+      // Group by analysis status
+      const fullyAnalyzed = projectSummaries.filter(p => p.analysisStatus.isFullyAnalyzed);
+      const needsAnalysis = projectSummaries.filter(p => !p.analysisStatus.isFullyAnalyzed);
+
+      return {
+        content: [{
+          type: "text",
+          text: JSON.stringify({
+            success: true,
+            totalProjects: projects.length,
+            fullyAnalyzed: fullyAnalyzed.length,
+            needsAnalysis: needsAnalysis.length,
+            projects: projectSummaries,
+            summary: {
+              readyForWork: fullyAnalyzed.map(p => ({ id: p.id, name: p.name, currentPhase: p.currentPhase })),
+              pendingAnalysis: needsAnalysis.map(p => ({
+                id: p.id,
+                name: p.name,
+                existingRepoPath: p.existingRepoPath,
+                missingAnalysis: [
+                  !p.analysisStatus.hasRepoIndex && 'repo-indexer',
+                  !p.analysisStatus.hasContextPlan && 'context-orchestrator'
+                ].filter(Boolean)
+              }))
+            },
+            message: `Found ${projects.length} brownfield project(s): ${fullyAnalyzed.length} ready for work, ${needsAnalysis.length} need analysis.`
+          }, null, 2)
+        }]
+      };
+    } catch (error) {
+      logger.error('error', { message: `Failed to get brownfield projects: ${error}` });
+      return {
+        content: [{ type: "text", text: JSON.stringify({ success: false, error: String(error) }) }],
+        isError: true
+      };
+    }
+  }
+);
+
+// ============================================================================
+// SPRINT TOOLS
+// ============================================================================
+
+server.tool(
+  "state_create_sprint",
+  "Create a new sprint for a project",
+  CreateSprintSchema.shape,
+  async (params) => {
+    try {
+      const db = getDb();
+
+      const sprint = await db.sprint.create({
+        data: {
+          projectId: params.projectId,
+          number: params.number,
+          name: params.name,
+          goal: params.goal,
+          status: "PLANNED",
+          plannedStartDate: params.plannedStartDate ? new Date(params.plannedStartDate) : undefined,
+          plannedEndDate: params.plannedEndDate ? new Date(params.plannedEndDate) : undefined,
+          plannedStoryPoints: params.plannedStoryPoints,
+          teamCapacity: params.teamCapacity
+        }
+      });
+
+      logger.info('sprint_created', {
+        project_id: params.projectId,
+        sprint_number: params.number,
+        sprint_name: params.name,
+        message: `Sprint ${params.number} created`
+      });
+
+      return {
+        content: [{
+          type: "text",
+          text: JSON.stringify({
+            success: true,
+            sprint: {
+              id: sprint.id,
+              number: sprint.number,
+              name: sprint.name,
+              status: sprint.status,
+              goal: sprint.goal
+            },
+            message: `Sprint ${sprint.number} created successfully`
+          }, null, 2)
+        }]
+      };
+    } catch (error) {
+      logger.error('error', { message: `Failed to create sprint: ${error}` });
+      return {
+        content: [{ type: "text", text: JSON.stringify({ success: false, error: String(error) }) }],
+        isError: true
+      };
+    }
+  }
+);
+
+server.tool(
+  "state_get_sprint",
+  "Get sprint details. If sprintNumber is omitted, returns the current active sprint.",
+  GetSprintSchema.shape,
+  async (params) => {
+    try {
+      const db = getDb();
+
+      let sprint;
+      if (params.sprintNumber) {
+        sprint = await db.sprint.findUnique({
+          where: {
+            projectId_number: {
+              projectId: params.projectId,
+              number: params.sprintNumber
+            }
+          },
+          include: {
+            tasks: {
+              select: {
+                id: true,
+                title: true,
+                status: true,
+                estimatedHours: true,
+                actualHours: true
+              }
+            }
+          }
+        });
+      } else {
+        // Get current active sprint
+        const project = await db.project.findUnique({
+          where: { id: params.projectId }
+        });
+
+        if (project?.currentSprintNumber) {
+          sprint = await db.sprint.findUnique({
+            where: {
+              projectId_number: {
+                projectId: params.projectId,
+                number: project.currentSprintNumber
+              }
+            },
+            include: {
+              tasks: {
+                select: {
+                  id: true,
+                  title: true,
+                  status: true,
+                  estimatedHours: true,
+                  actualHours: true
+                }
+              }
+            }
+          });
+        } else {
+          // Get latest active sprint
+          sprint = await db.sprint.findFirst({
+            where: {
+              projectId: params.projectId,
+              status: "ACTIVE"
+            },
+            orderBy: { number: 'desc' },
+            include: {
+              tasks: {
+                select: {
+                  id: true,
+                  title: true,
+                  status: true,
+                  estimatedHours: true,
+                  actualHours: true
+                }
+              }
+            }
+          });
+        }
+      }
+
+      if (!sprint) {
+        return {
+          content: [{
+            type: "text",
+            text: JSON.stringify({
+              success: false,
+              error: params.sprintNumber ? `Sprint ${params.sprintNumber} not found` : "No active sprint found"
+            })
+          }],
+          isError: true
+        };
+      }
+
+      // Calculate metrics
+      const tasksByStatus = sprint.tasks.reduce((acc, t) => {
+        acc[t.status] = (acc[t.status] || 0) + 1;
+        return acc;
+      }, {} as Record<string, number>);
+
+      return {
+        content: [{
+          type: "text",
+          text: JSON.stringify({
+            success: true,
+            sprint: {
+              ...sprint,
+              metrics: {
+                totalTasks: sprint.tasks.length,
+                tasksByStatus,
+                completionRate: sprint.tasks.length > 0
+                  ? Math.round((tasksByStatus['COMPLETED'] || 0) / sprint.tasks.length * 100)
+                  : 0
+              }
+            }
+          }, null, 2)
+        }]
+      };
+    } catch (error) {
+      logger.error('error', { message: `Failed to get sprint: ${error}` });
+      return {
+        content: [{ type: "text", text: JSON.stringify({ success: false, error: String(error) }) }],
+        isError: true
+      };
+    }
+  }
+);
+
+server.tool(
+  "state_get_sprints",
+  "Get all sprints for a project with optional status filter",
+  GetSprintsSchema.shape,
+  async (params) => {
+    try {
+      const db = getDb();
+
+      const where: Record<string, unknown> = { projectId: params.projectId };
+      if (params.status) where.status = params.status;
+
+      const sprints = await db.sprint.findMany({
+        where,
+        orderBy: { number: 'desc' },
+        include: {
+          _count: {
+            select: { tasks: true }
+          }
+        }
+      });
+
+      const project = await db.project.findUnique({
+        where: { id: params.projectId },
+        select: { currentSprintNumber: true }
+      });
+
+      return {
+        content: [{
+          type: "text",
+          text: JSON.stringify({
+            success: true,
+            currentSprintNumber: project?.currentSprintNumber,
+            totalSprints: sprints.length,
+            sprints: sprints.map(s => ({
+              number: s.number,
+              name: s.name,
+              status: s.status,
+              goal: s.goal,
+              taskCount: s._count.tasks,
+              plannedStoryPoints: s.plannedStoryPoints,
+              completedStoryPoints: s.completedStoryPoints,
+              velocity: s.velocity,
+              plannedStartDate: s.plannedStartDate,
+              plannedEndDate: s.plannedEndDate,
+              actualStartDate: s.actualStartDate,
+              actualEndDate: s.actualEndDate
+            }))
+          }, null, 2)
+        }]
+      };
+    } catch (error) {
+      logger.error('error', { message: `Failed to get sprints: ${error}` });
+      return {
+        content: [{ type: "text", text: JSON.stringify({ success: false, error: String(error) }) }],
+        isError: true
+      };
+    }
+  }
+);
+
+server.tool(
+  "state_start_sprint",
+  "Start a sprint (changes status to ACTIVE and sets actualStartDate)",
+  StartSprintSchema.shape,
+  async (params) => {
+    try {
+      const db = getDb();
+
+      // Update sprint status
+      const sprint = await db.sprint.update({
+        where: {
+          projectId_number: {
+            projectId: params.projectId,
+            number: params.sprintNumber
+          }
+        },
+        data: {
+          status: "ACTIVE",
+          actualStartDate: new Date()
+        }
+      });
+
+      // Update project's current sprint
+      await db.project.update({
+        where: { id: params.projectId },
+        data: { currentSprintNumber: params.sprintNumber }
+      });
+
+      logger.info('sprint_started', {
+        project_id: params.projectId,
+        sprint_number: params.sprintNumber,
+        message: `Sprint ${params.sprintNumber} started`
+      });
+
+      return {
+        content: [{
+          type: "text",
+          text: JSON.stringify({
+            success: true,
+            sprint: {
+              number: sprint.number,
+              name: sprint.name,
+              status: sprint.status,
+              actualStartDate: sprint.actualStartDate
+            },
+            message: `Sprint ${sprint.number} is now ACTIVE`
+          }, null, 2)
+        }]
+      };
+    } catch (error) {
+      logger.error('error', { message: `Failed to start sprint: ${error}` });
+      return {
+        content: [{ type: "text", text: JSON.stringify({ success: false, error: String(error) }) }],
+        isError: true
+      };
+    }
+  }
+);
+
+server.tool(
+  "state_complete_sprint",
+  "Complete a sprint with optional retrospective notes",
+  CompleteSprintSchema.shape,
+  async (params) => {
+    try {
+      const db = getDb();
+
+      // Get sprint with tasks to calculate metrics
+      const sprintData = await db.sprint.findUnique({
+        where: {
+          projectId_number: {
+            projectId: params.projectId,
+            number: params.sprintNumber
+          }
+        },
+        include: {
+          tasks: {
+            select: { status: true }
+          }
+        }
+      });
+
+      if (!sprintData) {
+        return {
+          content: [{ type: "text", text: JSON.stringify({ success: false, error: "Sprint not found" }) }],
+          isError: true
+        };
+      }
+
+      // Calculate final metrics
+      const tasksCompleted = sprintData.tasks.filter(t => t.status === "COMPLETED").length;
+      const tasksFailed = sprintData.tasks.filter(t => t.status === "FAILED").length;
+      const tasksCarriedOver = sprintData.tasks.filter(t => !["COMPLETED", "FAILED"].includes(t.status)).length;
+
+      const velocity = sprintData.plannedStoryPoints && sprintData.completedStoryPoints
+        ? sprintData.completedStoryPoints / sprintData.plannedStoryPoints
+        : null;
+
+      const sprint = await db.sprint.update({
+        where: {
+          projectId_number: {
+            projectId: params.projectId,
+            number: params.sprintNumber
+          }
+        },
+        data: {
+          status: "COMPLETED",
+          actualEndDate: new Date(),
+          tasksCompleted,
+          tasksFailed,
+          tasksCarriedOver,
+          velocity,
+          retrospectiveNotes: params.retrospectiveNotes,
+          whatWentWell: params.whatWentWell,
+          whatToImprove: params.whatToImprove,
+          actionItems: params.actionItems
+        }
+      });
+
+      logger.info('sprint_completed', {
+        project_id: params.projectId,
+        sprint_number: params.sprintNumber,
+        tasks_completed: tasksCompleted,
+        tasks_failed: tasksFailed,
+        tasks_carried_over: tasksCarriedOver,
+        velocity,
+        message: `Sprint ${params.sprintNumber} completed`
+      });
+
+      return {
+        content: [{
+          type: "text",
+          text: JSON.stringify({
+            success: true,
+            sprint: {
+              number: sprint.number,
+              name: sprint.name,
+              status: sprint.status,
+              actualEndDate: sprint.actualEndDate,
+              metrics: {
+                tasksCompleted,
+                tasksFailed,
+                tasksCarriedOver,
+                velocity
+              }
+            },
+            message: `Sprint ${sprint.number} completed successfully`
+          }, null, 2)
+        }]
+      };
+    } catch (error) {
+      logger.error('error', { message: `Failed to complete sprint: ${error}` });
+      return {
+        content: [{ type: "text", text: JSON.stringify({ success: false, error: String(error) }) }],
+        isError: true
+      };
+    }
+  }
+);
+
+server.tool(
+  "state_update_sprint",
+  "Update sprint details (status, metrics, retrospective, etc.)",
+  UpdateSprintSchema.shape,
+  async (params) => {
+    try {
+      const db = getDb();
+
+      const updateData: Record<string, unknown> = {};
+
+      if (params.status) updateData.status = params.status;
+      if (params.name) updateData.name = params.name;
+      if (params.goal) updateData.goal = params.goal;
+      if (params.actualStartDate) updateData.actualStartDate = new Date(params.actualStartDate);
+      if (params.actualEndDate) updateData.actualEndDate = new Date(params.actualEndDate);
+      if (params.completedStoryPoints !== undefined) updateData.completedStoryPoints = params.completedStoryPoints;
+      if (params.tasksCompleted !== undefined) updateData.tasksCompleted = params.tasksCompleted;
+      if (params.tasksFailed !== undefined) updateData.tasksFailed = params.tasksFailed;
+      if (params.tasksCarriedOver !== undefined) updateData.tasksCarriedOver = params.tasksCarriedOver;
+      if (params.retrospectiveNotes) updateData.retrospectiveNotes = params.retrospectiveNotes;
+      if (params.whatWentWell) updateData.whatWentWell = params.whatWentWell;
+      if (params.whatToImprove) updateData.whatToImprove = params.whatToImprove;
+      if (params.actionItems) updateData.actionItems = params.actionItems;
+
+      const sprint = await db.sprint.update({
+        where: {
+          projectId_number: {
+            projectId: params.projectId,
+            number: params.sprintNumber
+          }
+        },
+        data: updateData
+      });
+
+      // Update project's current sprint if this sprint became active
+      if (params.status === "ACTIVE") {
+        await db.project.update({
+          where: { id: params.projectId },
+          data: { currentSprintNumber: params.sprintNumber }
+        });
+      }
+
+      return {
+        content: [{
+          type: "text",
+          text: JSON.stringify({
+            success: true,
+            sprint: {
+              number: sprint.number,
+              name: sprint.name,
+              status: sprint.status,
+              goal: sprint.goal
+            },
+            message: `Sprint ${sprint.number} updated`
+          }, null, 2)
+        }]
+      };
+    } catch (error) {
+      logger.error('error', { message: `Failed to update sprint: ${error}` });
+      return {
+        content: [{ type: "text", text: JSON.stringify({ success: false, error: String(error) }) }],
+        isError: true
+      };
+    }
+  }
+);
+
+server.tool(
+  "state_assign_task_to_sprint",
+  "Assign a task to a sprint",
+  AssignTaskToSprintSchema.shape,
+  async (params) => {
+    try {
+      const db = getDb();
+
+      // Get sprint ID
+      const sprint = await db.sprint.findUnique({
+        where: {
+          projectId_number: {
+            projectId: params.projectId,
+            number: params.sprintNumber
+          }
+        }
+      });
+
+      if (!sprint) {
+        return {
+          content: [{ type: "text", text: JSON.stringify({ success: false, error: "Sprint not found" }) }],
+          isError: true
+        };
+      }
+
+      const task = await db.task.update({
+        where: { id: params.taskId },
+        data: { sprintId: sprint.id }
+      });
+
+      // Update sprint task count
+      await db.sprint.update({
+        where: { id: sprint.id },
+        data: {
+          tasksPlanned: { increment: 1 }
+        }
+      });
+
+      return {
+        content: [{
+          type: "text",
+          text: JSON.stringify({
+            success: true,
+            task: {
+              id: task.id,
+              title: task.title,
+              sprintNumber: params.sprintNumber
+            },
+            message: `Task assigned to Sprint ${params.sprintNumber}`
+          }, null, 2)
+        }]
+      };
+    } catch (error) {
+      logger.error('error', { message: `Failed to assign task to sprint: ${error}` });
+      return {
+        content: [{ type: "text", text: JSON.stringify({ success: false, error: String(error) }) }],
+        isError: true
+      };
+    }
+  }
+);
+
+// ============================================================================
 // START SERVER
 // ============================================================================
 
@@ -1558,7 +2356,7 @@ async function main() {
   await server.connect(transport);
 
   console.error("Project State MCP Server started successfully");
-  console.error("Available tools: state_create_project, state_get_project, state_get_phase, state_start_phase, state_advance_phase, state_update_phase_max_iterations, state_create_iteration, state_record_review, state_record_consensus, state_record_human_approval, state_save_artifact, state_get_artifact, state_register_agent, state_get_agents, state_create_task, state_update_task, state_get_tasks, state_run_quality_gate");
+  console.error("Available tools: state_create_project, state_get_project, state_get_phase, state_start_phase, state_advance_phase, state_update_phase_max_iterations, state_create_iteration, state_record_review, state_record_consensus, state_record_human_approval, state_save_artifact, state_get_artifact, state_register_agent, state_get_agents, state_create_task, state_update_task, state_get_tasks, state_run_quality_gate, state_link_brownfield_analysis, state_get_brownfield_projects, state_create_sprint, state_get_sprint, state_get_sprints, state_start_sprint, state_complete_sprint, state_update_sprint, state_assign_task_to_sprint");
 }
 
 // Handle shutdown

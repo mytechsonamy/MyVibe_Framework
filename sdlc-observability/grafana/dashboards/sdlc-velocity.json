@@ -91,7 +91,7 @@
       "options": { "colorMode": "value", "graphMode": "none", "reduceOptions": { "calcs": ["sum"], "fields": "", "values": false } },
       "targets": [{
         "refId": "A",
-        "query": "(event_type:quality_gate OR event_type:ai_review OR event_type:consensus_reached) AND project_name:(${project})",
+        "query": "(event_type:quality_gate OR event_type:ai_invocation OR event_type:consensus_reached) AND project_name:(${project})",
         "metrics": [{ "id": "1", "type": "count" }],
         "bucketAggs": [
           { "id": "2", "field": "@timestamp", "type": "date_histogram", "settings": { "interval": "auto", "min_doc_count": "0" } }
@@ -112,7 +112,7 @@
         "query": "(event_type:task_completed OR event_type:task_created OR event_type:task_status_change) AND project_name:(${project})",
         "metrics": [{ "id": "1", "type": "count" }],
         "bucketAggs": [
-          { "id": "2", "field": "event_type", "type": "terms", "settings": { "order": "desc", "orderBy": "_count", "size": "10" } },
+          { "id": "2", "field": "event_type.keyword", "type": "terms", "settings": { "order": "desc", "orderBy": "_count", "size": "10" } },
           { "id": "3", "field": "@timestamp", "type": "date_histogram", "settings": { "interval": "auto" } }
         ],
         "timeField": "@timestamp"
@@ -136,7 +136,7 @@
         "query": "event_type:task_completed AND project_name:(${project})",
         "metrics": [{ "id": "1", "type": "count" }],
         "bucketAggs": [
-          { "id": "2", "field": "agent_type", "type": "terms", "settings": { "order": "desc", "orderBy": "_count", "size": "10" } }
+          { "id": "2", "field": "agent_type.keyword", "type": "terms", "settings": { "order": "desc", "orderBy": "_count", "size": "10" } }
         ],
         "timeField": "@timestamp"
       }],

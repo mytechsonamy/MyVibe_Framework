@@ -5,7 +5,7 @@ datasources:
     uid: elasticsearch-sdlc
     type: elasticsearch
     access: proxy
-    url: http://elasticsearch:9200
+    url: http://host.docker.internal:9200
     database: sdlc-logs-*
     isDefault: true
     jsonData:

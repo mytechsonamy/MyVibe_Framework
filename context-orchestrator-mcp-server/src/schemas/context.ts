@@ -11,7 +11,10 @@ export const PlanContextSchema = z.object({
   relevantSymbols: z.array(z.string()).optional().describe("Symbols that are relevant to the task"),
   maxTokens: z.number().default(100000).describe("Maximum token budget for context"),
   priority: z.enum(["completeness", "relevance", "balanced"]).default("balanced")
-    .describe("Priority: completeness (more files), relevance (most relevant chunks), balanced")
+    .describe("Priority: completeness (more files), relevance (most relevant chunks), balanced"),
+  // Project linking for BROWNFIELD projects
+  projectId: z.string().uuid().optional().describe("SDLC project ID to link this context plan to (for BROWNFIELD projects)"),
+  projectName: z.string().optional().describe("Project name for logging")
 }).strict();
 
 export const GetContextSchema = z.object({

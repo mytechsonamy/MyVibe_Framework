@@ -1,5 +1,8 @@
 import { z } from "zod";
 
+// Project type enum
+export const ProjectTypeSchema = z.enum(["GREENFIELD", "BROWNFIELD"]);
+
 // Initialize a new SDLC project with full setup
 export const InitProjectSchema = z.object({
   name: z.string().min(1).max(100).describe("Project name (e.g., 'todo-list-api')"),
@@ -10,7 +13,11 @@ export const InitProjectSchema = z.object({
     maxResponseTime: z.string().optional().describe("e.g., '200ms'"),
     concurrentUsers: z.number().optional().describe("e.g., 10000"),
     uptime: z.string().optional().describe("e.g., '99.9%'")
-  }).optional().describe("Non-functional requirements")
+  }).optional().describe("Non-functional requirements"),
+  // Project type - GREENFIELD for new projects, BROWNFIELD for existing codebases
+  type: ProjectTypeSchema.optional().default("GREENFIELD").describe("Project type: GREENFIELD for new projects, BROWNFIELD for existing codebases"),
+  // Brownfield-specific: path to existing repository
+  existingRepoPath: z.string().optional().describe("Path to existing repository (required for BROWNFIELD projects)")
 }).strict();
 
 // Get comprehensive project status

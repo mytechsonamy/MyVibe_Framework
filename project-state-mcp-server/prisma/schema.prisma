@@ -21,6 +21,11 @@ enum ProjectStatus {
   CANCELLED
 }
 
+enum ProjectType {
+  GREENFIELD    // New project from scratch
+  BROWNFIELD    // Existing codebase modernization/extension
+}
+
 enum PhaseType {
   REQUIREMENTS
   DESIGN
@@ -107,6 +112,13 @@ enum QualityGateStatus {
   SKIPPED
 }
 
+enum SprintStatus {
+  PLANNED      // Sprint planlandı, henüz başlamadı
+  ACTIVE       // Sprint aktif, çalışma devam ediyor
+  COMPLETED    // Sprint başarıyla tamamlandı
+  CANCELLED    // Sprint iptal edildi
+}
+
 // ============================================================================
 // MODELS
 // ============================================================================
@@ -116,23 +128,40 @@ model Project {
   name        String
   description String?
   status      ProjectStatus @default(ACTIVE)
-  
+  type        ProjectType   @default(GREENFIELD)
+
   // Configuration
   maxIterationsPerPhase Int @default(5)
   techStack             String[] // e.g., ["dotnet", "react", "postgresql"]
-  
+
   // Current state
   currentPhaseType PhaseType @default(REQUIREMENTS)
-  
+  currentSprintNumber Int?      // Current active sprint number
+
+  // Brownfield-specific fields (populated when type = BROWNFIELD)
+  existingRepoPath      String?   // Path to the existing repository being analyzed
+  repoIndexId           String?   // Reference to repo-indexer analysis ID
+  fingerprintId         String?   // Reference to repo-fingerprint analysis ID
+  sessionId             String?   // Reference to session-persistence session ID
+  contextPlanId         String?   // Reference to context-orchestrator plan ID
+
+  // Brownfield analysis metadata
+  analyzedAt            DateTime? // When the brownfield analysis was performed
+  analyzedTechStack     String[]  // Technologies detected by repo-indexer
+  analyzedSymbolCount   Int?      // Number of symbols indexed
+  analyzedFileCount     Int?      // Number of files analyzed
+  hotspotCount          Int?      // Number of hotspots detected
+
   // Timestamps
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
-  
+
   // Relations
   phases    Phase[]
   agents    Agent[]
   artifacts Artifact[]
-  
+  sprints   Sprint[]
+
   @@map("projects")
 }
 
@@ -249,9 +278,12 @@ model Task {
   id      String @id @default(uuid())
   phaseId String
   phase   Phase  @relation(fields: [phaseId], references: [id], onDelete: Cascade)
-  
+
   agentId String?
   agent   Agent?  @relation(fields: [agentId], references: [id], onDelete: SetNull)
+
+  sprintId String?
+  sprint   Sprint? @relation(fields: [sprintId], references: [id], onDelete: SetNull)
   
   // Task definition
   title       String
@@ -289,18 +321,69 @@ model QualityGate {
   id     String @id @default(uuid())
   taskId String
   task   Task   @relation(fields: [taskId], references: [id], onDelete: Cascade)
-  
+
   level  QualityGateLevel
   status QualityGateStatus @default(PENDING)
-  
+
   // Results
   details String? @db.Text // JSON with test results, coverage, etc.
-  
+
   // Timestamps
   executedAt DateTime?
   createdAt  DateTime  @default(now())
   updatedAt  DateTime  @updatedAt
-  
+
   @@unique([taskId, level])
   @@map("quality_gates")
+}
+
+model Sprint {
+  id        String @id @default(uuid())
+  projectId String
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  // Sprint identification
+  number    Int           // Sprint number (1, 2, 3, etc.)
+  name      String?       // Optional sprint name (e.g., "Sprint 7 - Trading Engine")
+
+  // Sprint planning
+  goal        String?   @db.Text  // Sprint goal/objective
+  status      SprintStatus @default(PLANNED)
+
+  // Timeline
+  plannedStartDate DateTime?
+  plannedEndDate   DateTime?
+  actualStartDate  DateTime?
+  actualEndDate    DateTime?
+
+  // Capacity & Velocity
+  plannedStoryPoints Int?      // Total story points planned
+  completedStoryPoints Int?    // Story points completed
+  velocity           Float?    // Calculated velocity (completed/planned)
+  teamCapacity       Int?      // Team capacity in hours
+
+  // Burndown tracking (JSON array of daily progress)
+  burndownData Json?   // [{ date, remaining, ideal }, ...]
+
+  // Sprint metrics
+  tasksPlanned    Int @default(0)
+  tasksCompleted  Int @default(0)
+  tasksFailed     Int @default(0)
+  tasksCarriedOver Int @default(0)  // Tasks moved to next sprint
+
+  // Retrospective
+  retrospectiveNotes String? @db.Text
+  whatWentWell       String? @db.Text
+  whatToImprove      String? @db.Text
+  actionItems        String? @db.Text
+
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  tasks Task[]
+
+  @@unique([projectId, number])
+  @@map("sprints")
 }

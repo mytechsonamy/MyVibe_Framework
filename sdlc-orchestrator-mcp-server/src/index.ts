@@ -137,10 +137,34 @@ function generateToolCallSequence(phase: PhaseType, action: string): string[] {
 
 server.tool(
   "sdlc_init",
-  "Initialize a new SDLC project - creates project, workspace, git repo, and organized folder structure with phase-specific documentation directories",
+  "Initialize a new SDLC project - creates project, workspace, git repo, and organized folder structure. Supports GREENFIELD (new) and BROWNFIELD (existing codebase) projects.",
   InitProjectSchema.shape,
   async (params) => {
     const workspaceName = params.name.toLowerCase().replace(/\s+/g, "-");
+    const projectType = params.type || "GREENFIELD";
+    const isBrownfield = projectType === "BROWNFIELD";
+
+    // Validate brownfield projects have existingRepoPath
+    if (isBrownfield && !params.existingRepoPath) {
+      return {
+        content: [{
+          type: "text",
+          text: JSON.stringify({
+            success: false,
+            error: "BROWNFIELD projects require 'existingRepoPath' to be specified",
+            hint: "Provide the path to the existing repository you want to analyze",
+            example: {
+              name: params.name,
+              description: params.description,
+              techStack: params.techStack,
+              type: "BROWNFIELD",
+              existingRepoPath: "/path/to/existing/repo"
+            }
+          }, null, 2)
+        }],
+        isError: true
+      };
+    }
 
     // Define folder structure for the project
     const folderStructure = {
@@ -152,6 +176,7 @@ server.tool(
         "docs/04-development",
         "docs/05-testing",
         "docs/06-deployment",
+        "docs/agents",  // Agent definitions for project-specific agents
         "src",
         "tests",
         ".sdlc"
@@ -163,118 +188,181 @@ server.tool(
         "docs/04-development": "Development notes, code documentation",
         "docs/05-testing": "Test plans, test results, coverage reports",
         "docs/06-deployment": "Deployment guides, runbooks, release notes",
+        "docs/agents": "Project-specific agent definitions (*.md)",
         "src": "Source code",
         "tests": "Test files",
         ".sdlc": "SDLC metadata and state files"
       }
     };
 
-    const initSequence = {
-      description: `New SDLC Project: ${params.name}`,
-      steps: [
-        {
-          step: 1,
-          action: "Create project in database",
-          tool: "state_create_project",
-          params: {
-            name: params.name,
-            description: params.description,
-            techStack: params.techStack,
-            maxIterationsPerPhase: params.maxIterationsPerPhase || 10  // Default 10, can be overridden per project
-          }
-        },
-        {
-          step: 2,
-          action: "Create workspace folder",
-          tool: "dev_create_workspace",
-          params: {
-            projectId: "{{PROJECT_ID}}",
-            name: workspaceName,
-            description: params.description,
-            techStack: params.techStack
-          }
-        },
-        {
-          step: 3,
-          action: "Create project folder structure",
-          tool: "dev_exec_command",
-          params: {
-            projectId: "{{PROJECT_ID}}",
-            command: `mkdir -p ${folderStructure.directories.join(" ")}`
-          },
-          note: "Creates organized directory structure for all SDLC phases"
-        },
-        {
-          step: 4,
-          action: "Create .sdlc/config.json with project metadata",
-          tool: "dev_file_write",
-          params: {
-            projectId: "{{PROJECT_ID}}",
-            path: ".sdlc/config.json",
-            content: JSON.stringify({
-              projectId: "{{PROJECT_ID}}",
-              projectName: params.name,
-              createdAt: new Date().toISOString(),
-              techStack: params.techStack,
-              nfrs: params.nfrs || {
-                maxResponseTime: "200ms",
-                concurrentUsers: 10000,
-                uptime: "99.9%"
-              },
-              folderStructure: folderStructure.purposeMap
-            }, null, 2)
-          }
-        },
-        {
-          step: 5,
-          action: "Create initial README.md",
-          tool: "dev_file_write",
-          params: {
-            projectId: "{{PROJECT_ID}}",
-            path: "README.md",
-            content: `# ${params.name}\n\n${params.description}\n\n## Project Structure\n\n\`\`\`\n${folderStructure.directories.map(d => d + "/").join("\n")}\n\`\`\`\n\n## Tech Stack\n\n${params.techStack.map(t => `- ${t}`).join("\n")}\n\n## SDLC Status\n\nThis project follows the MyVibe SDLC framework with AI-assisted development.\n\nCurrent Phase: REQUIREMENTS\n`
-          }
-        },
-        {
-          step: 6,
-          action: "Initialize git repository",
-          tool: "dev_git_init",
-          params: {
-            projectId: "{{PROJECT_ID}}",
-            initialBranch: "main"
-          }
-        },
-        {
-          step: 7,
-          action: "Create .gitignore",
-          tool: "dev_file_write",
-          params: {
-            projectId: "{{PROJECT_ID}}",
-            path: ".gitignore",
-            content: "node_modules/\n.env\n.env.local\n*.log\ndist/\nbuild/\n.DS_Store\n.sdlc/state.json\n"
-          }
-        },
-        {
-          step: 8,
-          action: "Initial commit",
-          tool: "dev_git_commit",
-          params: {
-            projectId: "{{PROJECT_ID}}",
-            message: "Initial project setup with SDLC folder structure"
-          }
-        },
-        {
-          step: 9,
-          action: "Start REQUIREMENTS phase",
-          tool: "state_start_phase",
-          params: {
-            projectId: "{{PROJECT_ID}}",
-            phaseType: "REQUIREMENTS"
-          }
+    // Build init sequence based on project type
+    const commonSteps = [
+      {
+        step: 1,
+        action: "Create project in database",
+        tool: "state_create_project",
+        params: {
+          name: params.name,
+          description: params.description,
+          techStack: params.techStack,
+          maxIterationsPerPhase: params.maxIterationsPerPhase || 10,
+          type: projectType,
+          existingRepoPath: params.existingRepoPath
         }
-      ],
+      },
+      {
+        step: 2,
+        action: "Create workspace folder",
+        tool: "dev_create_workspace",
+        params: {
+          projectId: "{{PROJECT_ID}}",
+          name: workspaceName,
+          description: params.description,
+          techStack: params.techStack
+        }
+      },
+      {
+        step: 3,
+        action: "Create project folder structure",
+        tool: "dev_exec_command",
+        params: {
+          projectId: "{{PROJECT_ID}}",
+          command: `mkdir -p ${folderStructure.directories.join(" ")}`
+        },
+        note: "Creates organized directory structure for all SDLC phases"
+      },
+      {
+        step: 4,
+        action: "Create .sdlc/config.json with project metadata",
+        tool: "dev_file_write",
+        params: {
+          projectId: "{{PROJECT_ID}}",
+          path: ".sdlc/config.json",
+          content: JSON.stringify({
+            projectId: "{{PROJECT_ID}}",
+            projectName: params.name,
+            projectType: projectType,
+            createdAt: new Date().toISOString(),
+            techStack: params.techStack,
+            existingRepoPath: params.existingRepoPath,
+            nfrs: params.nfrs || {
+              maxResponseTime: "200ms",
+              concurrentUsers: 10000,
+              uptime: "99.9%"
+            },
+            folderStructure: folderStructure.purposeMap
+          }, null, 2)
+        }
+      },
+      {
+        step: 5,
+        action: "Create initial README.md",
+        tool: "dev_file_write",
+        params: {
+          projectId: "{{PROJECT_ID}}",
+          path: "README.md",
+          content: `# ${params.name}\n\n${params.description}\n\n## Project Type\n\n${isBrownfield ? `**BROWNFIELD** - Modernizing existing codebase at: \`${params.existingRepoPath}\`` : '**GREENFIELD** - New project'}\n\n## Project Structure\n\n\`\`\`\n${folderStructure.directories.map(d => d + "/").join("\n")}\n\`\`\`\n\n## Tech Stack\n\n${params.techStack.map(t => `- ${t}`).join("\n")}\n\n## SDLC Status\n\nThis project follows the MyVibe SDLC framework with AI-assisted development.\n\nCurrent Phase: REQUIREMENTS\n`
+        }
+      },
+      {
+        step: 6,
+        action: "Initialize git repository",
+        tool: "dev_git_init",
+        params: {
+          projectId: "{{PROJECT_ID}}",
+          initialBranch: "main"
+        }
+      },
+      {
+        step: 7,
+        action: "Create .gitignore",
+        tool: "dev_file_write",
+        params: {
+          projectId: "{{PROJECT_ID}}",
+          path: ".gitignore",
+          content: "node_modules/\n.env\n.env.local\n*.log\ndist/\nbuild/\n.DS_Store\n.sdlc/state.json\n"
+        }
+      },
+      {
+        step: 8,
+        action: "Initial commit",
+        tool: "dev_git_commit",
+        params: {
+          projectId: "{{PROJECT_ID}}",
+          message: `Initial project setup - ${projectType} project with SDLC folder structure`
+        }
+      }
+    ];
+
+    // Brownfield-specific steps
+    const brownfieldSteps = isBrownfield ? [
+      {
+        step: 9,
+        action: "Run repo-indexer to analyze existing codebase",
+        tool: "mcp__repo-indexer__index_repository",
+        params: {
+          repoPath: params.existingRepoPath,
+          projectId: "{{PROJECT_ID}}"
+        },
+        storeResultAs: "repoIndexResult",
+        note: "Analyzes existing codebase structure, dependencies, and symbols"
+      },
+      {
+        step: 10,
+        action: "Run context-orchestrator to create context plan",
+        tool: "mcp__context-orchestrator__create_context_plan",
+        params: {
+          projectId: "{{PROJECT_ID}}",
+          repoPath: params.existingRepoPath
+        },
+        storeResultAs: "contextPlanResult",
+        note: "Creates token-aware context retrieval plan for large codebase"
+      },
+      {
+        step: 11,
+        action: "Link brownfield analysis to project",
+        tool: "state_link_brownfield_analysis",
+        params: {
+          projectId: "{{PROJECT_ID}}",
+          repoIndexId: "{{repoIndexResult.indexId}}",
+          contextPlanId: "{{contextPlanResult.planId}}",
+          analyzedTechStack: "{{repoIndexResult.detectedTechnologies}}",
+          analyzedSymbolCount: "{{repoIndexResult.symbolCount}}",
+          analyzedFileCount: "{{repoIndexResult.fileCount}}",
+          hotspotCount: "{{repoIndexResult.hotspotCount}}"
+        },
+        note: "Links all analysis results to project for tracking"
+      },
+      {
+        step: 12,
+        action: "Start REQUIREMENTS phase with codebase context",
+        tool: "state_start_phase",
+        params: {
+          projectId: "{{PROJECT_ID}}",
+          phaseType: "REQUIREMENTS"
+        }
+      }
+    ] : [
+      {
+        step: 9,
+        action: "Start REQUIREMENTS phase",
+        tool: "state_start_phase",
+        params: {
+          projectId: "{{PROJECT_ID}}",
+          phaseType: "REQUIREMENTS"
+        }
+      }
+    ];
+
+    const initSequence = {
+      description: `${isBrownfield ? 'Brownfield' : 'Greenfield'} SDLC Project: ${params.name}`,
+      projectType,
+      existingRepoPath: params.existingRepoPath,
+      steps: [...commonSteps, ...brownfieldSteps],
       folderStructure,
-      nextAction: "Begin requirements gathering. Use `sdlc_continue` to proceed.",
+      nextAction: isBrownfield
+        ? "After analysis completes, use `sdlc_continue` to begin requirements with codebase context."
+        : "Begin requirements gathering. Use `sdlc_continue` to proceed.",
       nfrs: params.nfrs || {
         maxResponseTime: "200ms",
         concurrentUsers: 10000,
@@ -287,10 +375,25 @@ server.tool(
         type: "text",
         text: JSON.stringify({
           success: true,
-          message: "Execute these steps in order to initialize the project:",
+          projectType,
+          message: isBrownfield
+            ? `Execute these steps to initialize BROWNFIELD project. The existing codebase at "${params.existingRepoPath}" will be analyzed.`
+            : "Execute these steps in order to initialize the GREENFIELD project:",
           initSequence,
           folderStructure,
-          hint: "After running these tools, use `sdlc_continue` with the projectId to proceed."
+          hint: isBrownfield
+            ? "Brownfield projects automatically analyze the existing codebase. Analysis results are linked to the project for tracking."
+            : "After running these tools, use `sdlc_continue` with the projectId to proceed.",
+          brownfieldInfo: isBrownfield ? {
+            existingRepoPath: params.existingRepoPath,
+            analysisTools: [
+              "repo-indexer: Analyzes code structure and dependencies",
+              "context-orchestrator: Creates token-aware context plan",
+              "hotspot-analyzer: Identifies high-risk areas (optional)",
+              "arch-guardrails: Validates architecture patterns (optional)"
+            ],
+            stateTracking: "All analysis results are linked to project via state_link_brownfield_analysis"
+          } : undefined
         }, null, 2)
       }]
     };

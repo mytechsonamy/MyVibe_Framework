@@ -8,6 +8,7 @@
  */
 
 export type EventType =
+  // Project lifecycle
   | 'project_created'
   | 'project_updated'
   | 'phase_started'
@@ -16,28 +17,54 @@ export type EventType =
   | 'phase_progress'
   | 'phase_status'
   | 'iteration_created'
+  // AI collaboration
   | 'ai_review'
   | 'consensus_reached'
   | 'human_approval'
   | 'artifact_saved'
   | 'artifact_updated'
+  // Task management
   | 'task_created'
   | 'task_started'
   | 'task_completed'
   | 'task_failed'
   | 'task_status_change'
   | 'quality_gate'
+  // Sprint tracking
   | 'sprint_started'
   | 'sprint_completed'
   | 'sprint_progress'
+  // Development events
   | 'git_commit'
   | 'file_created'
   | 'file_updated'
   | 'build_started'
   | 'build_completed'
   | 'test_run'
+  // Token tracking
   | 'token_usage'
   | 'ai_invocation'
+  // Brownfield - Context Orchestrator
+  | 'context_plan_created'
+  | 'context_retrieved'
+  // Brownfield - Repo Indexer
+  | 'repo_indexing_started'
+  | 'repo_indexing_completed'
+  // Brownfield - Hotspot Analyzer
+  | 'hotspot_detected'
+  | 'impact_analysis'
+  // Brownfield - Architecture Guardrails
+  | 'arch_validation'
+  | 'arch_violation'
+  | 'circular_dependency_found'
+  // Brownfield - Test Intelligence
+  | 'test_selection'
+  | 'flaky_test_detected'
+  // Brownfield - Repo Fingerprint
+  | 'codebase_fingerprint'
+  // Brownfield - Session Persistence
+  | 'session_snapshot_created'
+  // Generic
   | 'error'
   | 'warning'
   | 'info';
@@ -784,6 +811,271 @@ export class SDLCLogger {
       total_tokens: totalTokens,
       total_cost_usd: totalCost,
       message: `Phase ${phase} token summary: ${totalTokens} tokens (~$${totalCost.toFixed(4)})`
+    });
+  }
+
+  // ============================================================================
+  // BROWNFIELD - CONTEXT ORCHESTRATOR EVENTS
+  // ============================================================================
+
+  logContextPlanCreated(
+    projectName: string,
+    repoPath: string,
+    taskDescription: string,
+    fileCount: number,
+    estimatedTokens: number,
+    strategy: string
+  ): void {
+    this.info('context_plan_created', {
+      project_name: projectName,
+      repo_path: repoPath,
+      task_description: taskDescription,
+      file_count: fileCount,
+      estimated_tokens: estimatedTokens,
+      strategy,
+      message: `Context plan created: ${fileCount} files, ${estimatedTokens} tokens, strategy: ${strategy}`
+    });
+  }
+
+  logContextRetrieved(
+    projectName: string,
+    repoPath: string,
+    totalTokens: number,
+    filesIncluded: number,
+    strategy: string,
+    durationMs: number
+  ): void {
+    this.info('context_retrieved', {
+      project_name: projectName,
+      repo_path: repoPath,
+      total_tokens: totalTokens,
+      files_included: filesIncluded,
+      strategy,
+      duration_ms: durationMs,
+      message: `Context retrieved: ${filesIncluded} files, ${totalTokens} tokens in ${durationMs}ms`
+    });
+  }
+
+  // ============================================================================
+  // BROWNFIELD - REPO INDEXER EVENTS
+  // ============================================================================
+
+  logRepoIndexingStarted(
+    projectName: string,
+    repoPath: string,
+    fileTypes: string[]
+  ): void {
+    this.info('repo_indexing_started', {
+      project_name: projectName,
+      repo_path: repoPath,
+      file_types: fileTypes,
+      message: `Repo indexing started: ${repoPath}`
+    });
+  }
+
+  logRepoIndexingCompleted(
+    projectName: string,
+    repoPath: string,
+    filesIndexed: number,
+    symbolsFound: number,
+    durationMs: number
+  ): void {
+    this.info('repo_indexing_completed', {
+      project_name: projectName,
+      repo_path: repoPath,
+      files_indexed: filesIndexed,
+      symbols_found: symbolsFound,
+      duration_ms: durationMs,
+      message: `Repo indexed: ${filesIndexed} files, ${symbolsFound} symbols in ${durationMs}ms`
+    });
+  }
+
+  // ============================================================================
+  // BROWNFIELD - HOTSPOT ANALYZER EVENTS
+  // ============================================================================
+
+  logHotspotDetected(
+    projectName: string,
+    repoPath: string,
+    filePath: string,
+    score: number,
+    changeFrequency: number,
+    complexity: number,
+    bugCount: number
+  ): void {
+    this.info('hotspot_detected', {
+      project_name: projectName,
+      repo_path: repoPath,
+      file_path: filePath,
+      hotspot_score: score,
+      change_frequency: changeFrequency,
+      complexity,
+      bug_count: bugCount,
+      message: `Hotspot detected: ${filePath} (score: ${score.toFixed(2)})`
+    });
+  }
+
+  logImpactAnalysis(
+    projectName: string,
+    repoPath: string,
+    changedFiles: string[],
+    impactedFiles: number,
+    riskLevel: 'low' | 'medium' | 'high' | 'critical'
+  ): void {
+    this.info('impact_analysis', {
+      project_name: projectName,
+      repo_path: repoPath,
+      changed_files: changedFiles,
+      changed_file_count: changedFiles.length,
+      impacted_files: impactedFiles,
+      risk_level: riskLevel,
+      message: `Impact analysis: ${changedFiles.length} changes affect ${impactedFiles} files (${riskLevel} risk)`
+    });
+  }
+
+  // ============================================================================
+  // BROWNFIELD - ARCHITECTURE GUARDRAILS EVENTS
+  // ============================================================================
+
+  logArchValidation(
+    projectName: string,
+    repoPath: string,
+    rulesChecked: number,
+    violationsFound: number,
+    passed: boolean
+  ): void {
+    this.info('arch_validation', {
+      project_name: projectName,
+      repo_path: repoPath,
+      rules_checked: rulesChecked,
+      violations_found: violationsFound,
+      passed,
+      message: `Architecture validation: ${passed ? 'PASSED' : 'FAILED'} (${violationsFound} violations)`
+    });
+  }
+
+  logArchViolation(
+    projectName: string,
+    repoPath: string,
+    ruleName: string,
+    severity: 'warning' | 'error' | 'critical',
+    sourceFile: string,
+    targetFile: string,
+    description: string
+  ): void {
+    const level: LogLevel = severity === 'critical' ? 'error' : severity === 'error' ? 'warn' : 'info';
+    this.log(level, 'arch_violation', {
+      project_name: projectName,
+      repo_path: repoPath,
+      rule_name: ruleName,
+      severity,
+      source_file: sourceFile,
+      target_file: targetFile,
+      description,
+      message: `Architecture violation [${severity}]: ${ruleName} - ${sourceFile} → ${targetFile}`
+    });
+  }
+
+  logCircularDependency(
+    projectName: string,
+    repoPath: string,
+    cycle: string[],
+    severity: 'warning' | 'error' | 'critical'
+  ): void {
+    this.warn('circular_dependency_found', {
+      project_name: projectName,
+      repo_path: repoPath,
+      cycle,
+      cycle_length: cycle.length,
+      severity,
+      message: `Circular dependency: ${cycle.join(' → ')}`
+    });
+  }
+
+  // ============================================================================
+  // BROWNFIELD - TEST INTELLIGENCE EVENTS
+  // ============================================================================
+
+  logTestSelection(
+    projectName: string,
+    repoPath: string,
+    changedFiles: string[],
+    selectedTests: number,
+    totalTests: number,
+    selectionStrategy: string
+  ): void {
+    this.info('test_selection', {
+      project_name: projectName,
+      repo_path: repoPath,
+      changed_files: changedFiles,
+      changed_file_count: changedFiles.length,
+      selected_tests: selectedTests,
+      total_tests: totalTests,
+      selection_ratio: totalTests > 0 ? (selectedTests / totalTests * 100).toFixed(1) : 0,
+      selection_strategy: selectionStrategy,
+      message: `Test selection: ${selectedTests}/${totalTests} tests selected for ${changedFiles.length} changed files`
+    });
+  }
+
+  logFlakyTestDetected(
+    projectName: string,
+    repoPath: string,
+    testName: string,
+    flakinessScore: number,
+    failureRate: number,
+    lastFailure: string
+  ): void {
+    this.warn('flaky_test_detected', {
+      project_name: projectName,
+      repo_path: repoPath,
+      test_name: testName,
+      flakiness_score: flakinessScore,
+      failure_rate: failureRate,
+      last_failure: lastFailure,
+      message: `Flaky test detected: ${testName} (flakiness: ${(flakinessScore * 100).toFixed(1)}%)`
+    });
+  }
+
+  // ============================================================================
+  // BROWNFIELD - REPO FINGERPRINT EVENTS
+  // ============================================================================
+
+  logCodebaseFingerprint(
+    projectName: string,
+    repoPath: string,
+    fingerprint: string,
+    totalFiles: number,
+    totalLines: number,
+    languages: Record<string, number>
+  ): void {
+    this.info('codebase_fingerprint', {
+      project_name: projectName,
+      repo_path: repoPath,
+      fingerprint,
+      total_files: totalFiles,
+      total_lines: totalLines,
+      languages,
+      primary_language: Object.entries(languages).sort((a, b) => b[1] - a[1])[0]?.[0] || 'unknown',
+      message: `Codebase fingerprint: ${totalFiles} files, ${totalLines} lines`
+    });
+  }
+
+  // ============================================================================
+  // BROWNFIELD - SESSION PERSISTENCE EVENTS
+  // ============================================================================
+
+  logSessionSnapshot(
+    projectName: string,
+    sessionId: string,
+    snapshotType: 'auto' | 'manual' | 'checkpoint',
+    dataSize: number
+  ): void {
+    this.info('session_snapshot_created', {
+      project_name: projectName,
+      session_id: sessionId,
+      snapshot_type: snapshotType,
+      data_size: dataSize,
+      message: `Session snapshot created: ${snapshotType} (${(dataSize / 1024).toFixed(1)}KB)`
     });
   }
 

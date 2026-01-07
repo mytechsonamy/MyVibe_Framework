@@ -13,7 +13,10 @@ export const IndexRepoSchema = z.object({
   excludePatterns: z.array(z.string()).optional().describe("Additional glob patterns to exclude"),
   includePatterns: z.array(z.string()).optional().describe("Override default include patterns"),
   maxFileSize: z.number().default(1024 * 1024).describe("Max file size in bytes (default 1MB)"),
-  forceReindex: z.boolean().default(false).describe("Force full reindex even if incremental")
+  forceReindex: z.boolean().default(false).describe("Force full reindex even if incremental"),
+  // Project linking for BROWNFIELD projects
+  projectId: z.string().uuid().optional().describe("SDLC project ID to link this indexing to (for BROWNFIELD projects)"),
+  projectName: z.string().optional().describe("Project name for logging")
 }).strict();
 
 export const GetIndexStatusSchema = z.object({

@@ -58,7 +58,7 @@
       },
       "targets": [{
         "refId": "A",
-        "query": "ai_name:claude AND project_name:$project",
+        "query": "ai_provider:claude AND project_name:$project",
         "metrics": [{ "id": "1", "type": "count" }],
         "bucketAggs": [
           { "id": "2", "field": "@timestamp", "type": "date_histogram", "settings": { "interval": "1d", "min_doc_count": "0" } }
@@ -88,7 +88,7 @@
       },
       "targets": [{
         "refId": "A",
-        "query": "ai_name:chatgpt AND project_name:$project",
+        "query": "ai_provider:chatgpt AND project_name:$project",
         "metrics": [{ "id": "1", "type": "count" }],
         "bucketAggs": [
           { "id": "2", "field": "@timestamp", "type": "date_histogram", "settings": { "interval": "1d", "min_doc_count": "0" } }
@@ -118,7 +118,7 @@
       },
       "targets": [{
         "refId": "A",
-        "query": "ai_name:gemini AND project_name:$project",
+        "query": "ai_provider:gemini AND project_name:$project",
         "metrics": [{ "id": "1", "type": "count" }],
         "bucketAggs": [
           { "id": "2", "field": "@timestamp", "type": "date_histogram", "settings": { "interval": "1d", "min_doc_count": "0" } }
@@ -216,7 +216,7 @@
         "query": "event_type:iteration_created AND project_name:$project",
         "metrics": [{ "id": "1", "type": "count" }],
         "bucketAggs": [
-          { "id": "2", "field": "phase", "type": "terms", "settings": { "order": "desc", "orderBy": "_count", "size": "6" } }
+          { "id": "2", "field": "phase.keyword", "type": "terms", "settings": { "order": "desc", "orderBy": "_count", "size": "6" } }
         ],
         "timeField": "@timestamp"
       }],
@@ -289,10 +289,10 @@
       },
       "targets": [{
         "refId": "A",
-        "query": "event_type:ai_review AND project_name:$project",
+        "query": "event_type:ai_invocation AND project_name:$project",
         "metrics": [{ "id": "1", "type": "count" }],
         "bucketAggs": [
-          { "id": "2", "field": "ai_name", "type": "terms", "settings": { "order": "desc", "orderBy": "_count", "size": "10" } }
+          { "id": "2", "field": "ai_provider.keyword", "type": "terms", "settings": { "order": "desc", "orderBy": "_count", "size": "10" } }
         ],
         "timeField": "@timestamp"
       }],
@@ -325,10 +325,10 @@
       },
       "targets": [{
         "refId": "A",
-        "query": "event_type:ai_review AND approved:true AND project_name:$project",
+        "query": "event_type:ai_invocation AND approved:true AND project_name:$project",
         "metrics": [{ "id": "1", "type": "count" }],
         "bucketAggs": [
-          { "id": "2", "field": "ai_name", "type": "terms", "settings": { "order": "desc", "orderBy": "_count", "size": "10" } }
+          { "id": "2", "field": "ai_provider.keyword", "type": "terms", "settings": { "order": "desc", "orderBy": "_count", "size": "10" } }
         ],
         "timeField": "@timestamp"
       }],
@@ -361,7 +361,7 @@
         "query": "event_type:consensus_reached AND project_name:$project",
         "metrics": [{ "id": "1", "type": "count" }],
         "bucketAggs": [
-          { "id": "2", "field": "consensus_status", "type": "terms", "settings": { "order": "desc", "orderBy": "_count", "size": "10" } }
+          { "id": "2", "field": "consensus_status.keyword", "type": "terms", "settings": { "order": "desc", "orderBy": "_count", "size": "10" } }
         ],
         "timeField": "@timestamp"
       }],
@@ -516,10 +516,10 @@
       },
       "targets": [{
         "refId": "A",
-        "query": "event_type:ai_review AND project_name:$project",
+        "query": "event_type:ai_invocation AND project_name:$project",
         "metrics": [{ "id": "1", "type": "count" }],
         "bucketAggs": [
-          { "id": "2", "field": "ai_name", "type": "terms", "settings": { "order": "desc", "orderBy": "_count", "size": "10" } },
+          { "id": "2", "field": "ai_provider.keyword", "type": "terms", "settings": { "order": "desc", "orderBy": "_count", "size": "10" } },
           { "id": "3", "field": "@timestamp", "type": "date_histogram", "settings": { "interval": "auto" } }
         ],
         "timeField": "@timestamp"
@@ -545,10 +545,10 @@
       },
       "targets": [{
         "refId": "A",
-        "query": "event_type:ai_review AND project_name:$project",
+        "query": "event_type:ai_invocation AND project_name:$project",
         "metrics": [{ "id": "1", "type": "count" }],
         "bucketAggs": [
-          { "id": "2", "field": "phase", "type": "terms", "settings": { "order": "desc", "orderBy": "_count", "size": "6" } }
+          { "id": "2", "field": "phase.keyword", "type": "terms", "settings": { "order": "desc", "orderBy": "_count", "size": "6" } }
         ],
         "timeField": "@timestamp"
       }],
@@ -574,7 +574,7 @@
             ]
           },
           {
-            "matcher": { "id": "byName", "options": "ai_name" },
+            "matcher": { "id": "byName", "options": "ai_provider" },
             "properties": [
               { "id": "displayName", "value": "Agent" },
               { "id": "custom.cellOptions", "value": { "type": "color-text" } },
@@ -615,7 +615,7 @@
       },
       "targets": [{
         "refId": "A",
-        "query": "event_type:ai_review AND project_name:$project",
+        "query": "event_type:ai_invocation AND project_name:$project",
         "metrics": [{ "id": "1", "type": "raw_data", "settings": { "size": "100" } }],
         "bucketAggs": [],
         "timeField": "@timestamp"

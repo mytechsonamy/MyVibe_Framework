@@ -9,6 +9,7 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 
 import { ArchGuardrails } from "./services/guardrails.js";
+import { initLogger, SDLCLogger } from "./services/logger.js";
 import {
   InitConfigSchema,
   LoadConfigSchema,
@@ -20,6 +21,14 @@ import {
   GenerateReportSchema,
   GetScoreSchema
 } from "./schemas/guardrails.js";
+
+// Initialize logger
+const logger: SDLCLogger = initLogger('arch-guardrails');
+
+// Helper to extract project name from repo path
+function getProjectName(repoPath: string): string {
+  return repoPath.split('/').filter(Boolean).pop() || 'unknown';
+}
 
 // Tool definitions
 const tools: Tool[] = [
@@ -253,8 +262,33 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       case "arch_analyze": {
         const input = AnalyzeSchema.parse(args);
         const guardrails = getGuardrails(input.repoPath);
+        const projectName = getProjectName(input.repoPath);
+
         await guardrails.loadConfig();
         const result = await guardrails.analyze(input.files, input.rules, input.fix);
+
+        // Log architecture validation
+        logger.logArchValidation(
+          projectName,
+          input.repoPath,
+          input.rules?.length || 10,
+          result.violations.length,
+          result.bySeverity.error === 0
+        );
+
+        // Log top violations
+        for (const v of result.violations.slice(0, 5)) {
+          const severity = v.severity === 'error' ? 'critical' : v.severity === 'warning' ? 'warning' : 'warning';
+          logger.logArchViolation(
+            projectName,
+            input.repoPath,
+            v.ruleName,
+            severity as 'warning' | 'error' | 'critical',
+            v.file,
+            v.file,
+            v.message
+          );
+        }
 
         return {
           content: [{
@@ -306,7 +340,20 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       case "arch_find_circular": {
         const input = FindCircularDepsSchema.parse(args);
         const guardrails = getGuardrails(input.repoPath);
+        const projectName = getProjectName(input.repoPath);
+
         const cycles = await guardrails.findCircularDeps(input.entryPoints);
+
+        // Log circular dependencies found
+        for (const cycle of cycles.slice(0, 5)) {
+          const severity = cycle.length > 3 ? 'critical' : cycle.length > 2 ? 'error' : 'warning';
+          logger.logCircularDependency(
+            projectName,
+            input.repoPath,
+            cycle,
+            severity as 'warning' | 'error' | 'critical'
+          );
+        }
 
         return {
           content: [{
@@ -395,6 +442,17 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       isError: true
     };
   }
+});
+
+// Cleanup on exit
+process.on("SIGINT", async () => {
+  await logger.close();
+  process.exit(0);
+});
+
+process.on("SIGTERM", async () => {
+  await logger.close();
+  process.exit(0);
 });
 
 // Start server
