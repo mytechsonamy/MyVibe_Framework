@@ -351,6 +351,12 @@ Deterministic Figma MCP Connector for design automation with human-in-the-loop. 
 - **Greenfield**: Design Brief → Draft Generation → Review → Human Approval
 - **Brownfield**: Baseline Extraction → Drift Detection → Incremental Refactor → Approval
 
+**Governance Statements**:
+- **Design is a governed artifact** — Every design modification creates versioned, auditable artifacts
+- **Human approval is mandatory** — No design reaches production without explicit human sign-off via `figma_publish_iteration`
+- **No auto-apply, no auto-merge** — Design tokens and changes are staged, never directly applied to production files
+- **Design automation ≠ design replacement** — AI accelerates mechanical tasks; creative decisions remain with humans
+
 ### Brownfield Support Servers
 
 #### 7. Repo Indexer MCP Server

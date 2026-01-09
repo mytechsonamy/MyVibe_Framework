@@ -16,6 +16,7 @@ import {
   BaselineInclude,
   ExtractionDepth
 } from "../types/index.js";
+import { getDesignLogger, DesignLogger } from "./logger.js";
 
 /**
  * FigmaService - Deterministic design operations
@@ -33,6 +34,11 @@ export class FigmaService {
   private driftReports: Map<string, DriftReport> = new Map();
   private approvals: Map<string, DesignApproval> = new Map();
   private auditLog: DesignAuditEntry[] = [];
+  private logger: DesignLogger;
+
+  constructor() {
+    this.logger = getDesignLogger();
+  }
 
   // ============================================================================
   // FILE OPERATIONS
@@ -71,6 +77,9 @@ export class FigmaService {
     this.files.set(fileId, file);
     this.logAudit("create_file", fileId, { projectId, name, teamId, purpose }, { fileId, status: "CREATED" });
 
+    // ELK logging
+    this.logger.logFileCreated(projectId, fileId, name, purpose);
+
     return {
       fileId,
       url: file.url,
@@ -108,6 +117,9 @@ export class FigmaService {
     file.lastModified = new Date().toISOString();
 
     this.logAudit("create_page", pageId, { fileId, pageName, pageType }, { pageId, status: "CREATED" }, fileId, pageId);
+
+    // ELK logging
+    this.logger.logPageCreated(file.projectId, fileId, pageId, pageName, pageType);
 
     return {
       pageId,
@@ -160,6 +172,15 @@ export class FigmaService {
 
     this.logAudit("generate_frames", pageId, { fileId, pageId, frameCount: frames.length }, { createdFrames }, fileId, pageId);
 
+    // ELK logging
+    this.logger.logFramesGenerated(
+      file.projectId,
+      fileId,
+      pageId,
+      createdFrames.length,
+      createdFrames.map(f => f.name)
+    );
+
     return { createdFrames };
   }
 
@@ -196,6 +217,9 @@ export class FigmaService {
     file.lastModified = new Date().toISOString();
 
     this.logAudit("apply_tokens", fileId, { fileId, tokenCategories: Object.keys(tokens) }, { status: "APPLIED", affectedNodes }, fileId);
+
+    // ELK logging
+    this.logger.logTokensApplied(file.projectId, fileId, Object.keys(tokens), affectedNodes);
 
     return {
       status: "APPLIED",
@@ -272,6 +296,15 @@ export class FigmaService {
     this.baselines.set(baselineId, baseline);
 
     this.logAudit("extract_baseline", baselineId, { fileId, include, depth }, { pages, frames, components, styles, issues }, fileId);
+
+    // ELK logging
+    this.logger.logBaselineExtracted(
+      file.projectId,
+      fileId,
+      baselineId,
+      { pages, frames, components },
+      issues.length
+    );
 
     return { pages, frames, components, styles, issues };
   }
@@ -351,6 +384,9 @@ export class FigmaService {
 
     this.logAudit("detect_drift", reportId, { baselineId, fileId }, { driftScore: report.driftScore, findings }, fileId);
 
+    // ELK logging
+    this.logger.logDriftDetected(file.projectId, fileId, baselineId, report.driftScore, findings.length);
+
     return {
       driftScore: report.driftScore,
       findings
@@ -395,6 +431,10 @@ export class FigmaService {
     file.lastModified = new Date().toISOString();
 
     this.logAudit("publish", approvalId, { fileId, pageId, approval }, { status: "APPROVED", locked: true }, fileId, pageId, "human", approval.approvedBy);
+
+    // ELK logging - human approval event
+    this.logger.logIterationPublished(file.projectId, fileId, pageId, approval.approvedBy, approval.notes);
+    this.logger.logHumanApproval(file.projectId, fileId, pageId, true, approval.approvedBy, approval.notes);
 
     return {
       status: "APPROVED",
