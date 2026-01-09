@@ -80,7 +80,10 @@ server.tool(
   async (params) => {
     try {
       const db = getDb();
-      const projectType = params.type || "GREENFIELD";
+      // Auto-detect BROWNFIELD if existingRepoPath is provided
+      const projectType = params.existingRepoPath
+        ? "BROWNFIELD"
+        : (params.type || "GREENFIELD");
 
       // Validate brownfield projects have existingRepoPath
       if (projectType === "BROWNFIELD" && !params.existingRepoPath) {

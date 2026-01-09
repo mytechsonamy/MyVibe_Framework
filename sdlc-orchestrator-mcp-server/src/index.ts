@@ -141,7 +141,10 @@ server.tool(
   InitProjectSchema.shape,
   async (params) => {
     const workspaceName = params.name.toLowerCase().replace(/\s+/g, "-");
-    const projectType = params.type || "GREENFIELD";
+    // Auto-detect BROWNFIELD if existingRepoPath is provided
+    const projectType = params.existingRepoPath
+      ? "BROWNFIELD"
+      : (params.type || "GREENFIELD");
     const isBrownfield = projectType === "BROWNFIELD";
 
     // Validate brownfield projects have existingRepoPath
