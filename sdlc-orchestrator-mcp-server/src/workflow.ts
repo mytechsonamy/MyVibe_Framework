@@ -276,6 +276,91 @@ export const COMMAND_MAP: Record<string, string> = {
   "yardım": "help"
 };
 
+// Multi-Level Consensus Configuration per Phase
+export interface PhaseConsensusConfig {
+  level1_decisions: boolean;  // Use Decision Consensus for architectural choices
+  level2_changes: boolean;    // Use Change Consensus for code reviews
+  level3_artifacts: boolean;  // Use Artifact Consensus for documents
+  level4_integration: boolean; // Use Integration Consensus for cross-component
+  decisionCategories?: string[]; // Which decision types to trigger consensus
+}
+
+export const PHASE_CONSENSUS_CONFIG: Record<PhaseType, PhaseConsensusConfig> = {
+  REQUIREMENTS: {
+    level1_decisions: false,
+    level2_changes: false,
+    level3_artifacts: true,
+    level4_integration: false
+  },
+  DESIGN: {
+    level1_decisions: true,  // Design decisions need consensus
+    level2_changes: false,
+    level3_artifacts: true,
+    level4_integration: false,
+    decisionCategories: ["technology_choice", "api_design"]
+  },
+  ARCHITECTURE: {
+    level1_decisions: true,  // All architectural decisions need consensus
+    level2_changes: false,
+    level3_artifacts: true,
+    level4_integration: false,
+    decisionCategories: [
+      "technology_choice",
+      "architecture_pattern",
+      "data_model",
+      "security_approach",
+      "performance_tradeoff",
+      "api_design"
+    ]
+  },
+  PLANNING: {
+    level1_decisions: true,
+    level2_changes: false,
+    level3_artifacts: true,
+    level4_integration: false,
+    decisionCategories: ["testing_strategy", "error_handling"]
+  },
+  DEVELOPMENT: {
+    level1_decisions: true,  // Implementation decisions
+    level2_changes: true,    // Code review for each changeset
+    level3_artifacts: false,
+    level4_integration: true, // Validate component integration
+    decisionCategories: ["technology_choice", "error_handling", "performance_tradeoff"]
+  },
+  TESTING: {
+    level1_decisions: false,
+    level2_changes: true,    // Test code review
+    level3_artifacts: true,
+    level4_integration: true  // Validate test coverage across components
+  },
+  DEPLOYMENT: {
+    level1_decisions: false,
+    level2_changes: false,
+    level3_artifacts: true,
+    level4_integration: true  // Final integration validation
+  }
+};
+
+// Decision triggers - patterns that should trigger Decision Consensus
+export const DECISION_TRIGGERS: Record<string, string> = {
+  // Technology choices
+  "JWT|Session|OAuth|Auth": "security_approach",
+  "REST|GraphQL|gRPC": "api_design",
+  "SQL|NoSQL|MongoDB|PostgreSQL|Redis": "data_model",
+  "Microservice|Monolith|Serverless": "architecture_pattern",
+  "Cache|CDN|Edge": "performance_tradeoff",
+
+  // Architecture patterns
+  "Repository Pattern|Unit of Work|CQRS|Event Sourcing": "architecture_pattern",
+  "Clean Architecture|Hexagonal|Onion|Layered": "architecture_pattern",
+
+  // Error handling
+  "Global Error|Exception Handling|Retry|Circuit Breaker": "error_handling",
+
+  // Testing
+  "Unit Test|Integration Test|E2E|TDD|BDD": "testing_strategy"
+};
+
 // Response templates
 export const RESPONSE_TEMPLATES = {
   awaitingInput: (phase: string, options: string[]) => `

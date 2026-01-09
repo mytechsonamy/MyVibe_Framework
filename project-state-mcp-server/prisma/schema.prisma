@@ -162,6 +162,12 @@ model Project {
   artifacts Artifact[]
   sprints   Sprint[]
 
+  // Multi-Level Consensus Relations
+  consensusSessions     ConsensusSession[]
+  architectureDecisions ArchitectureDecision[]
+  changeSets            ChangeSet[]
+  integrationReviews    IntegrationReview[]
+
   @@map("projects")
 }
 
@@ -386,4 +392,267 @@ model Sprint {
 
   @@unique([projectId, number])
   @@map("sprints")
+}
+
+// ============================================================================
+// MULTI-LEVEL CONSENSUS MODELS
+// ============================================================================
+
+enum ConsensusLevel {
+  DECISION      // Level 1: Architectural/design decisions
+  CHANGE        // Level 2: Code changes per file/changeset
+  ARTIFACT      // Level 3: Full artifact review
+  INTEGRATION   // Level 4: Cross-component validation
+}
+
+enum ConsensusSessionStatus {
+  IN_PROGRESS
+  COMPLETED
+  FAILED
+  ESCALATED
+}
+
+enum ConsensusOutcome {
+  APPROVED
+  REJECTED
+  NEEDS_REVISION
+  NEEDS_DISCUSSION
+  DEFERRED
+  ESCALATED
+}
+
+enum DecisionCategory {
+  TECHNOLOGY_CHOICE
+  ARCHITECTURE_PATTERN
+  DATA_MODEL
+  SECURITY_APPROACH
+  PERFORMANCE_TRADEOFF
+  API_DESIGN
+  ERROR_HANDLING
+  TESTING_STRATEGY
+}
+
+// Multi-Level Consensus Session tracking
+model ConsensusSession {
+  id        String @id @default(uuid())
+  projectId String
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  // Session identification
+  level     ConsensusLevel
+  targetId  String         // Decision ID, ChangeSet ID, Artifact ID, or Integration Request ID
+  targetType String        // "decision", "changeset", "artifact", "integration"
+
+  // Status tracking
+  status    ConsensusSessionStatus @default(IN_PROGRESS)
+  outcome   ConsensusOutcome?
+
+  // Round tracking
+  currentRound Int @default(0)
+  maxRounds    Int @default(3)
+
+  // Participant status (JSON)
+  participants Json  // { claude: { hasReviewed, reviewedAt, approved }, chatgpt: {...}, gemini: {...} }
+
+  // Results (JSON - stores the full result object)
+  result Json?
+
+  // Timestamps
+  startedAt   DateTime @default(now())
+  completedAt DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  events ConsensusEvent[]
+
+  @@index([projectId, level])
+  @@index([targetId])
+  @@map("consensus_sessions")
+}
+
+// Consensus Event log for audit trail
+model ConsensusEvent {
+  id        String @id @default(uuid())
+  sessionId String
+  session   ConsensusSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  // Event details
+  type      String    // "started", "review_submitted", "negotiation_round", "consensus_reached", "escalated", "completed"
+  agent     String?   // "claude", "chatgpt", "gemini", "human"
+  details   String    @db.Text
+  data      Json?     // Additional structured data
+
+  // Timestamp
+  timestamp DateTime @default(now())
+
+  @@index([sessionId, type])
+  @@map("consensus_events")
+}
+
+// Level 1: Architecture Decision Records
+model ArchitectureDecision {
+  id        String @id @default(uuid())
+  projectId String
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  // Decision identification
+  adrNumber   String    // ADR-001, ADR-002, etc.
+  title       String
+  category    DecisionCategory
+
+  // Decision content
+  context     String @db.Text
+  decision    String @db.Text
+  status      String @default("proposed")  // proposed, accepted, deprecated, superseded
+
+  // Options considered (JSON array)
+  options     Json    // [{ id, name, description, pros, cons, complexity, impact }]
+  selectedOption String?
+
+  // Consequences and alternatives
+  consequences   String[] // Array of consequence strings
+  alternatives   String[] // Array of alternative strings
+
+  // Consensus tracking
+  consensusSessionId String?
+  claudeApproved     Boolean?
+  chatgptApproved    Boolean?
+  geminiApproved     Boolean?
+  humanApproved      Boolean?
+
+  // Votes (JSON)
+  votes Json?  // { claude: {...}, chatgpt: {...}, gemini: {...} }
+
+  // Related decisions
+  supersededBy String?  // ID of newer ADR that supersedes this
+  relatedDecisions String[] // IDs of related ADRs
+
+  // Timestamps
+  proposedAt  DateTime @default(now())
+  decidedAt   DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([projectId, adrNumber])
+  @@index([projectId, status])
+  @@map("architecture_decisions")
+}
+
+// Level 2: Change Set tracking
+model ChangeSet {
+  id        String @id @default(uuid())
+  projectId String
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  taskId    String?   // Related task ID
+
+  // Changeset identification
+  title       String
+  description String @db.Text
+
+  // Status
+  status      String @default("pending_review")  // pending_review, reviewing, approved, rejected, merged
+
+  // Risk assessment
+  riskLevel   String @default("medium")  // low, medium, high, critical
+  impactedModules String[]
+  impactedTests   String[]
+
+  // Consensus tracking
+  consensusSessionId String?
+  outcome            ConsensusOutcome?
+
+  // Aggregate scores (JSON)
+  aggregateScores Json?  // { codeQuality, security, maintainability, testCoverage }
+
+  // Issues found (JSON arrays)
+  blockingIssues Json?  // Critical issues that block merge
+  mustFix        Json?  // High priority issues
+  shouldFix      Json?  // Medium priority issues
+  autoFixable    Json?  // Issues that can be auto-fixed
+
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  files FileChange[]
+
+  @@index([projectId, status])
+  @@map("change_sets")
+}
+
+// Individual file changes within a changeset
+model FileChange {
+  id          String @id @default(uuid())
+  changeSetId String
+  changeSet   ChangeSet @relation(fields: [changeSetId], references: [id], onDelete: Cascade)
+
+  // File identification
+  path        String
+  changeType  String    // new_file, modified, deleted, renamed, refactored
+
+  // Change metrics
+  linesAdded    Int @default(0)
+  linesRemoved  Int @default(0)
+  complexity    Int?  // Cyclomatic complexity change
+
+  // Content (optional - may be stored externally)
+  oldContent  String? @db.Text
+  newContent  String? @db.Text
+  diff        String? @db.Text
+
+  // Review status
+  consensusStatus ConsensusOutcome?
+
+  // Reviews (JSON array)
+  reviews Json?  // [{ agentId, approved, comments, concerns, suggestions, scores, timestamp }]
+
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([changeSetId])
+  @@map("file_changes")
+}
+
+// Level 4: Integration Review tracking
+model IntegrationReview {
+  id        String @id @default(uuid())
+  projectId String
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  // Review identification
+  scope       String    // api_contract, data_flow, security_boundary, event_flow, dependency_chain
+
+  // Components being integrated (JSON array)
+  components  Json      // [{ id, name, type, provides, requires, entryPoints }]
+
+  // Contracts between components (JSON array)
+  contracts   Json      // [{ id, name, type, provider, consumer, definition }]
+
+  // Related artifacts
+  relatedArtifacts String[]
+
+  // Consensus tracking
+  consensusSessionId String?
+  outcome            ConsensusOutcome?
+
+  // Results (JSON)
+  componentResults    Json?  // [{ componentId, compatible, issues }]
+  contractResults     Json?  // [{ contractId, valid, mismatches }]
+  crossCuttingIssues  Json?  // [{ type, severity, affectedComponents, description, recommendation }]
+  recommendations     Json?  // [{ priority, category, description, affectedComponents, suggestedAction, effort }]
+
+  // Analysis results (JSON)
+  dataFlowAnalysis     Json?
+  securityAnalysis     Json?
+
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([projectId, scope])
+  @@map("integration_reviews")
 }
