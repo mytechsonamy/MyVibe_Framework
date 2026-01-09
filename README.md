@@ -1062,46 +1062,44 @@ sudo sysctl -w vm.max_map_count=262144
 - [x] **Per-file Code Review** - Aggregate scores, auto-fix detection
 - [x] **Integration Validation** - Contract checking, cross-cutting concern detection
 
-### Recently Implemented: Vector Store (Semantic Search)
+### Vector Store & Semantic Intelligence
 
-> **Enhancement Complete**: Semantic intelligence layer added on top of the existing deterministic decision and context orchestration systems.
+**Current Status: IMPLEMENTED & AVAILABLE**
 
-#### Vector Store Features
+MyVibe Framework includes a fully implemented vector store layer backed by PostgreSQL + pgvector, enabling semantic intelligence across repository content, architecture decisions, and generated artifacts.
 
-| Tool | Description | Status |
-|------|-------------|--------|
-| `ai_store_embedding` | Store content embeddings in vector database | ✅ Implemented |
-| `ai_search_embeddings` | Semantic similarity search across embeddings | ✅ Implemented |
-| `ai_find_similar_decisions` | Find ADRs similar to a query | ✅ Implemented |
-| `ai_embed_decision` | Generate and store decision embeddings | ✅ Implemented |
-| `ai_embed_artifact` | Generate and store artifact embeddings | ✅ Implemented |
-| `ai_generate_embedding` | Generate raw embedding vectors | ✅ Implemented |
+#### Capabilities
 
-**Architecture**:
+- Semantic embedding generation using OpenAI `text-embedding-3-small`
+- Persistent vector storage at project scope
+- Semantic similarity search across:
+  - Source code & artifacts
+  - Architecture Decision Records (ADRs)
+  - Generated design outputs
+- Deterministic, auditable retrieval (no autonomous learning)
+
+#### Exposed MCP Tools
+
+| Tool | Purpose |
+|------|---------|
+| `ai_generate_embedding` | Generate raw embedding vector |
+| `ai_store_embedding` | Persist embedding with metadata |
+| `ai_search_embeddings` | Semantic similarity search |
+| `ai_embed_decision` | Embed ADR content |
+| `ai_find_similar_decisions` | Retrieve semantically similar ADRs |
+| `ai_embed_artifact` | Embed generated artifacts |
+
+#### Design Principle
+
+> The vector store **augments** existing deterministic orchestration and decision logic.
+> It does **not** replace rule-based consensus, governance, or escalation mechanisms.
+
+#### Technical Details
+
 - **Embedding Model**: OpenAI `text-embedding-3-small` (1536 dimensions)
 - **Vector Store**: PostgreSQL + pgvector extension
-- **Similarity Search**: Cosine distance with IVFFlat indexing
+- **Similarity Search**: Cosine distance (`<=>`) with IVFFlat indexing
 - **Canonical Constants**: All dimensions/thresholds defined in `src/constants/embedding.ts`
-
-**Integration Status**:
-| Component | Status | Notes |
-|-----------|--------|-------|
-| Embedding Generation | ✅ Activated | OpenAI API integration working |
-| Vector Storage | ✅ Activated | pgvector with IVFFlat index |
-| Semantic Search Primitives | ✅ Activated | `ai_search_embeddings`, `ai_find_similar_decisions` |
-| ADR Embedding | ✅ Available | `ai_embed_decision` tool ready |
-| Context Orchestrator Integration | 🟡 Not Yet Wired | Vector search available but orchestrator uses keyword/heuristic |
-| Embedding-Based Decision Reuse | 🟡 Opt-in | Tools available, not auto-triggered in consensus flow |
-
-**Similarity Thresholds**:
-- `ai_search_embeddings`: Default 0.7 threshold (enforced at DB level)
-- `ai_find_similar_decisions`: No threshold (returns top N ranked by similarity)
-- Caller decides what is "similar enough" based on returned scores
-
-**Use Cases**:
-- Find similar past architecture decisions when making new choices
-- Discover related artifacts across project phases
-- Semantic search across code patterns and documentation
 
 **Database Setup**:
 ```bash
@@ -1110,10 +1108,52 @@ cd project-state-mcp-server
 npx prisma migrate dev --name add_vector_store
 ```
 
+---
+
+### Decision Intelligence & Reuse
+
+#### Architecture Decision Registry (ADR)
+
+All architectural decisions are stored in a structured registry with:
+
+- Decision scope and impact level
+- Consensus outcomes
+- Supporting rationale
+- Optional semantic embeddings
+
+#### Semantic Decision Matching
+
+When enabled, MyVibe can:
+
+- Identify previously made semantically similar decisions
+- Surface historical rationale and outcomes
+- Assist architects during proposal refinement
+
+> **Decision application remains explicit and human-validated.**
+> No decision is auto-applied based on similarity alone.
+
+---
+
+### Vector Search Integration Status
+
+| Area | Status |
+|------|--------|
+| Vector store infrastructure | ✅ Implemented |
+| Embedding generation | ✅ Implemented |
+| Semantic search APIs | ✅ Implemented |
+| ADR similarity search | ✅ Implemented |
+| Context Orchestrator integration | 🟡 Available / Configurable |
+| Default production path | Deterministic (non-vector) |
+
+This allows teams to **progressively enable** semantic intelligence without destabilizing existing workflows.
+
+---
+
 ### Planned Enhancements
 
 | Feature | Status | Description |
 |---------|--------|-------------|
+| Context Orchestrator Vector Wiring | Planned | Use embeddings in context retrieval |
 | Decision Auto-Trigger | Planned | Pattern-based automatic consensus initiation |
 | Cross-Project Similarity | Planned | Find similar decisions across all projects |
 | Embedding Caching | Planned | Cache embeddings for repeated queries |
