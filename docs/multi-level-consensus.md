@@ -376,3 +376,81 @@ Grafana dashboard'larında yeni metrikler:
 - ADR generation stats
 - Code quality trends
 - Integration compatibility scores
+
+## Implementation Status
+
+### Production-Ready Features ✅
+
+| Feature | Status | Description |
+|---------|--------|-------------|
+| **4-Level Consensus Engine** | ✅ Complete | Decision, Change, Artifact, Integration consensus |
+| **Architecture Decision Records** | ✅ Complete | Auto-generated ADRs with voting history |
+| **Deterministic Rules** | ✅ Complete | Majority voting, negotiation, escalation |
+| **Token Tracking** | ✅ Complete | Per-AI, per-phase cost calculation |
+| **Session Management** | ✅ Complete | Consensus session tracking with audit trail |
+| **Database Schema** | ✅ Complete | Full PostgreSQL schema with proper indexing |
+
+### Decision Matching: Implemented
+
+**Deterministic Layer (Production-Ready)**:
+- Decision reuse and recommendation is **rule-based** and **keyword-based**
+- Pattern triggers automatically initiate consensus (JWT, OAuth, REST, GraphQL, etc.)
+- `ArchitectureDecision` table stores full voting history and ADR content
+- Decisions linked via `relatedDecisions` field
+
+**Semantic Layer (Implemented)**:
+- Embedding-based similarity matching across historical decisions
+- pgvector extension for PostgreSQL vector similarity search
+- Semantic ADR search: "Find decisions similar to this authentication approach"
+- Intelligent decision suggestions based on context embeddings
+
+## Semantic Search Tools
+
+| Tool | Description |
+|------|-------------|
+| `ai_store_embedding` | Store content embedding in vector database |
+| `ai_search_embeddings` | Semantic similarity search across embeddings |
+| `ai_find_similar_decisions` | Find ADRs similar to a query |
+| `ai_embed_decision` | Generate and store decision embeddings |
+| `ai_embed_artifact` | Generate and store artifact embeddings |
+| `ai_generate_embedding` | Generate raw embedding vectors |
+
+### Example: Finding Similar Decisions
+
+```typescript
+// When creating a new authentication decision, find similar past decisions
+{
+  "tool": "ai_find_similar_decisions",
+  "params": {
+    "query": "How should we implement user authentication with support for multiple OAuth providers?",
+    "projectId": "optional-project-uuid",
+    "limit": 5
+  }
+}
+
+// Returns SQL to execute on database, which will return:
+// [
+//   { decisionId: "adr-001", title: "OAuth Integration Strategy", similarity: 0.89 },
+//   { decisionId: "adr-015", title: "Authentication Architecture", similarity: 0.82 },
+//   ...
+// ]
+```
+
+### Database Setup
+
+```bash
+# 1. Ensure pgvector extension is available
+# For AWS RDS: Enable pgvector in parameter group
+# For local: Install pgvector extension
+
+# 2. Run migration
+cd project-state-mcp-server
+npx prisma migrate dev --name add_vector_store
+
+# 3. The migration creates:
+# - embeddings table with vector(1536) column
+# - similarity_cache table
+# - Helper functions: search_similar_embeddings, find_similar_decisions
+```
+
+> **Architecture Note**: The semantic layer augments (not replaces) the deterministic decision system. Both keyword-based pattern triggers and embedding-based similarity work together for comprehensive decision support.

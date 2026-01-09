@@ -1038,10 +1038,11 @@ Example use cases:
         {
           id: `decision-${Date.now()}`,
           ...params.proposal,
+          category: params.proposal.category as any, // Bridge Zod string literal to TypeScript enum
           createdBy: 'claude',
           createdAt: new Date().toISOString(),
           status: 'reviewing'
-        },
+        } as any,
         params.projectContext
       );
 
@@ -1051,7 +1052,7 @@ Example use cases:
         params.projectName || 'unknown',
         'multi',
         params.phase || 'decision',
-        'consensus_decision',
+        'consensus',
         'orchestrator',
         null,
         Date.now() - startTime,
@@ -1122,10 +1123,19 @@ Returns per-file approval status and consolidated concerns.`,
         {
           id: `changeset-${Date.now()}`,
           ...params.changeSet,
+          files: params.changeSet.files.map(f => ({
+            ...f,
+            changeType: f.changeType as any, // Bridge Zod string literal to TypeScript enum
+            reviews: [],
+            consensusStatus: 'needs_revision' as any
+          })),
+          impactedModules: params.changeSet.impactedModules || [],
+          impactedTests: params.changeSet.impactedTests || [],
+          riskLevel: (params.changeSet.riskLevel || 'medium') as any,
           status: 'reviewing',
           createdAt: new Date().toISOString(),
           updatedAt: new Date().toISOString()
-        },
+        } as any,
         params.projectContext
       );
 
@@ -1134,7 +1144,7 @@ Returns per-file approval status and consolidated concerns.`,
         params.projectName || 'unknown',
         'multi',
         params.phase || 'development',
-        'consensus_change',
+        'review',
         'code_reviewer',
         null,
         Date.now() - startTime,
@@ -1212,7 +1222,7 @@ Supports linking to related decisions (Level 1) and changes (Level 2).`,
         params.projectName || 'unknown',
         'multi',
         params.phase || params.request.artifactType,
-        'consensus_artifact',
+        'consensus',
         'reviewer',
         null,
         Date.now() - startTime,
@@ -1286,14 +1296,28 @@ Ensures components work together correctly before deployment.`,
   async (params) => {
     const startTime = Date.now();
     try {
-      const result = await consensusEngine.runIntegrationConsensus(params.request);
+      const result = await consensusEngine.runIntegrationConsensus({
+        ...params.request,
+        scope: params.request.scope as any, // Bridge Zod string literal to TypeScript enum
+        components: params.request.components.map(c => ({
+          ...c,
+          type: c.type as any,
+          entryPoints: c.entryPoints || []
+        })),
+        contracts: params.request.contracts.map(c => ({
+          ...c,
+          type: c.type as any,
+          validated: false
+        })),
+        relatedArtifacts: params.request.relatedArtifacts || []
+      } as any);
 
       logger.logAIInvocation(
         params.request.projectId,
         params.projectName || 'unknown',
         'multi',
         params.phase || 'integration',
-        'consensus_integration',
+        'analyze',
         'architect',
         null,
         Date.now() - startTime,
@@ -1460,6 +1484,306 @@ server.tool(
 );
 
 // ============================================================================
+// SEMANTIC SEARCH TOOLS (Vector Store Enhancement)
+// ============================================================================
+
+// Note: Import moved to top of file for proper module resolution
+// import { getEmbeddingService } from "./services/embedding-service.js";
+// Schemas imported inline to avoid circular dependencies
+
+const embeddingService = await (async () => {
+  const { getEmbeddingService } = await import("./services/embedding-service.js");
+  return getEmbeddingService();
+})();
+
+const {
+  StoreEmbeddingSchema,
+  SearchEmbeddingsSchema,
+  FindSimilarDecisionsSchema,
+  EmbedDecisionSchema,
+  EmbedArtifactSchema,
+} = await import("./schemas/semantic-search.js");
+
+// ============================================================================
+// TOOL: ai_store_embedding
+// ============================================================================
+server.tool(
+  "ai_store_embedding",
+  "Store content embedding in the vector database for semantic search. Returns SQL and parameters for database execution.",
+  StoreEmbeddingSchema.shape,
+  async (params) => {
+    try {
+      const result = await embeddingService.prepareStoreEmbedding(params);
+
+      return {
+        content: [{
+          type: "text",
+          text: JSON.stringify({
+            success: true,
+            contentHash: result.contentHash,
+            dimensions: 1536,
+            model: "text-embedding-3-small",
+            sql: result.sql,
+            params: result.params.map((p, i) =>
+              i === 7 ? `[${result.embedding.length} dimensions]` : p
+            ),
+            note: "Execute the SQL with params on project-state database"
+          }, null, 2)
+        }]
+      };
+    } catch (error) {
+      const errorMessage = error instanceof Error ? error.message : "Unknown error";
+      return {
+        content: [{
+          type: "text",
+          text: JSON.stringify({ success: false, error: errorMessage }, null, 2)
+        }],
+        isError: true
+      };
+    }
+  }
+);
+
+// ============================================================================
+// TOOL: ai_search_embeddings
+// ============================================================================
+server.tool(
+  "ai_search_embeddings",
+  "Search for similar content using semantic similarity. Returns SQL and parameters for database execution.",
+  SearchEmbeddingsSchema.shape,
+  async (params) => {
+    try {
+      const startTime = Date.now();
+      const result = await embeddingService.prepareSearchQuery(params);
+
+      return {
+        content: [{
+          type: "text",
+          text: JSON.stringify({
+            success: true,
+            query: params.query,
+            type: params.type,
+            sql: result.sql,
+            params: result.params.map((p, i) =>
+              i === 0 ? `[${result.queryEmbedding.length} dimensions]` : p
+            ),
+            searchTime: Date.now() - startTime,
+            note: "Execute the SQL on project-state database to get results"
+          }, null, 2)
+        }]
+      };
+    } catch (error) {
+      const errorMessage = error instanceof Error ? error.message : "Unknown error";
+      return {
+        content: [{
+          type: "text",
+          text: JSON.stringify({ success: false, error: errorMessage }, null, 2)
+        }],
+        isError: true
+      };
+    }
+  }
+);
+
+// ============================================================================
+// TOOL: ai_find_similar_decisions
+// ============================================================================
+server.tool(
+  "ai_find_similar_decisions",
+  "Find architecture decisions similar to a given query. Use this to discover relevant past decisions when making new architectural choices.",
+  FindSimilarDecisionsSchema.shape,
+  async (params) => {
+    try {
+      const startTime = Date.now();
+      const result = await embeddingService.prepareFindSimilarDecisions(params);
+
+      return {
+        content: [{
+          type: "text",
+          text: JSON.stringify({
+            success: true,
+            query: params.query,
+            projectId: params.projectId || "all",
+            limit: params.limit || 5,
+            sql: result.sql,
+            params: result.params.map((p, i) =>
+              i === 0 ? `[${result.queryEmbedding.length} dimensions]` : p
+            ),
+            searchTime: Date.now() - startTime,
+            note: "Execute the SQL on project-state database to find similar decisions"
+          }, null, 2)
+        }]
+      };
+    } catch (error) {
+      const errorMessage = error instanceof Error ? error.message : "Unknown error";
+      return {
+        content: [{
+          type: "text",
+          text: JSON.stringify({ success: false, error: errorMessage }, null, 2)
+        }],
+        isError: true
+      };
+    }
+  }
+);
+
+// ============================================================================
+// TOOL: ai_embed_decision
+// ============================================================================
+server.tool(
+  "ai_embed_decision",
+  "Generate and store embedding for an architecture decision. Enables semantic search for similar decisions.",
+  EmbedDecisionSchema.shape,
+  async (params) => {
+    try {
+      const content = embeddingService.extractDecisionContent({
+        title: params.title,
+        description: params.description,
+        context: params.context,
+        selectedOption: params.selectedOption,
+        rationale: params.rationale
+      });
+
+      const result = await embeddingService.prepareStoreEmbedding({
+        projectId: params.projectId,
+        type: 'DECISION',
+        sourceId: params.decisionId,
+        sourceType: 'architecture_decisions',
+        content,
+        metadata: {
+          category: params.category,
+          tags: [params.category || 'decision'].filter(Boolean)
+        }
+      });
+
+      return {
+        content: [{
+          type: "text",
+          text: JSON.stringify({
+            success: true,
+            decisionId: params.decisionId,
+            contentHash: result.contentHash,
+            contentLength: content.length,
+            sql: result.sql,
+            params: result.params.map((p, i) =>
+              i === 7 ? `[${result.embedding.length} dimensions]` : p
+            ),
+            note: "Execute the SQL on project-state database to store decision embedding"
+          }, null, 2)
+        }]
+      };
+    } catch (error) {
+      const errorMessage = error instanceof Error ? error.message : "Unknown error";
+      return {
+        content: [{
+          type: "text",
+          text: JSON.stringify({ success: false, error: errorMessage }, null, 2)
+        }],
+        isError: true
+      };
+    }
+  }
+);
+
+// ============================================================================
+// TOOL: ai_embed_artifact
+// ============================================================================
+server.tool(
+  "ai_embed_artifact",
+  "Generate and store embedding for an artifact (requirements, architecture, etc.). Enables semantic search across project artifacts.",
+  EmbedArtifactSchema.shape,
+  async (params) => {
+    try {
+      const content = embeddingService.extractArtifactContent({
+        title: params.title,
+        type: params.type,
+        content: params.content
+      });
+
+      const result = await embeddingService.prepareStoreEmbedding({
+        projectId: params.projectId,
+        type: 'ARTIFACT',
+        sourceId: params.artifactId,
+        sourceType: 'artifacts',
+        content,
+        metadata: {
+          phase: params.phase,
+          tags: [params.type, params.phase].filter((x): x is string => Boolean(x))
+        }
+      });
+
+      return {
+        content: [{
+          type: "text",
+          text: JSON.stringify({
+            success: true,
+            artifactId: params.artifactId,
+            contentHash: result.contentHash,
+            contentLength: content.length,
+            sql: result.sql,
+            params: result.params.map((p, i) =>
+              i === 7 ? `[${result.embedding.length} dimensions]` : p
+            ),
+            note: "Execute the SQL on project-state database to store artifact embedding"
+          }, null, 2)
+        }]
+      };
+    } catch (error) {
+      const errorMessage = error instanceof Error ? error.message : "Unknown error";
+      return {
+        content: [{
+          type: "text",
+          text: JSON.stringify({ success: false, error: errorMessage }, null, 2)
+        }],
+        isError: true
+      };
+    }
+  }
+);
+
+// ============================================================================
+// TOOL: ai_generate_embedding
+// ============================================================================
+server.tool(
+  "ai_generate_embedding",
+  "Generate embedding vector for arbitrary text. Returns the raw embedding array for custom use.",
+  {
+    text: z.string().min(1).describe("Text to generate embedding for"),
+    maxTokens: z.number().int().min(100).max(8000).default(8000).describe("Maximum tokens to include")
+  },
+  async (params) => {
+    try {
+      const preparedText = embeddingService.prepareTextForEmbedding(params.text, params.maxTokens);
+      const result = await embeddingService.generateEmbedding(preparedText);
+
+      return {
+        content: [{
+          type: "text",
+          text: JSON.stringify({
+            success: true,
+            model: result.model,
+            dimensions: result.dimensions,
+            tokensUsed: result.tokensUsed,
+            embeddingPreview: result.embedding.slice(0, 10),
+            embeddingLength: result.embedding.length,
+            note: "First 10 dimensions shown. Full embedding vector available for similarity calculations."
+          }, null, 2)
+        }]
+      };
+    } catch (error) {
+      const errorMessage = error instanceof Error ? error.message : "Unknown error";
+      return {
+        content: [{
+          type: "text",
+          text: JSON.stringify({ success: false, error: errorMessage }, null, 2)
+        }],
+        isError: true
+      };
+    }
+  }
+);
+
+// ============================================================================
 // START SERVER
 // ============================================================================
 async function main() {
@@ -1481,6 +1805,7 @@ async function main() {
   console.error("  - Basic: ai_invoke_chatgpt, ai_invoke_gemini, ai_review_artifact, ai_challenge_artifact, ai_check_consensus, ai_negotiate");
   console.error("  - Multi-Level Consensus: ai_decision_consensus, ai_change_consensus, ai_artifact_consensus, ai_integration_consensus");
   console.error("  - Session Management: ai_get_consensus_session, ai_list_consensus_sessions");
+  console.error("  - Semantic Search: ai_store_embedding, ai_search_embeddings, ai_find_similar_decisions, ai_embed_decision, ai_embed_artifact, ai_generate_embedding");
 }
 
 main().catch((error) => {

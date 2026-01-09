@@ -168,6 +168,9 @@ model Project {
   changeSets            ChangeSet[]
   integrationReviews    IntegrationReview[]
 
+  // Vector Store Relations
+  embeddings            Embedding[]
+
   @@map("projects")
 }
 
@@ -655,4 +658,75 @@ model IntegrationReview {
 
   @@index([projectId, scope])
   @@map("integration_reviews")
+}
+
+// ============================================================================
+// VECTOR STORE (Semantic Search Enhancement)
+// ============================================================================
+// Note: pgvector extension must be enabled in PostgreSQL:
+// CREATE EXTENSION IF NOT EXISTS vector;
+
+// Embedding types for categorization
+enum EmbeddingType {
+  DECISION          // Architecture Decision Records
+  ARTIFACT          // Requirements, architecture docs, etc.
+  CODE_PATTERN      // Code patterns from repo fingerprinting
+  CONTEXT           // Context chunks for semantic retrieval
+}
+
+// Vector embeddings storage for semantic search
+model Embedding {
+  id        String @id @default(uuid())
+  projectId String
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  // Embedding identification
+  type        EmbeddingType
+  sourceId    String          // ID of the source (decisionId, artifactId, etc.)
+  sourceType  String          // Table name: architecture_decisions, artifacts, etc.
+
+  // Content that was embedded
+  content     String  @db.Text
+  contentHash String          // MD5 hash for deduplication
+
+  // Vector storage (1536 dimensions for OpenAI ada-002 / text-embedding-3-small)
+  // Note: Prisma doesn't support vector type natively
+  // The actual vector column is created via raw SQL migration
+  // vector Unsupported("vector(1536)")?
+
+  // Metadata for filtering
+  metadata    Json?           // { category, tags, phase, keywords }
+
+  // Model info
+  model       String @default("text-embedding-3-small")
+  dimensions  Int    @default(1536)
+
+  // Timestamps
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([sourceId, sourceType])
+  @@index([projectId, type])
+  @@index([contentHash])
+  @@map("embeddings")
+}
+
+// Similarity search results cache (optional, for performance)
+model SimilarityCache {
+  id          String @id @default(uuid())
+
+  // Query info
+  queryHash   String          // Hash of the query text
+  queryType   EmbeddingType
+  projectId   String?
+
+  // Results (JSON array of { embeddingId, similarity, sourceId, sourceType })
+  results     Json
+
+  // Cache management
+  expiresAt   DateTime
+  createdAt   DateTime @default(now())
+
+  @@index([queryHash, queryType])
+  @@map("similarity_cache")
 }

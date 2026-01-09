@@ -74,11 +74,79 @@ MyVibe Framework enables fully automated software development through AI orchest
 
 ### Core Capabilities
 - **Multi-AI Consensus**: Claude orchestrates, ChatGPT reviews, Gemini challenges
+- **4-Level Consensus System**: Decision → Change → Artifact → Integration consensus
 - **7-Phase SDLC**: Requirements → Design → Architecture → Planning → Development → Testing → Deployment
 - **UI/UX Design Phase**: Figma integration, design tokens, WCAG accessibility checks
 - **Quality Gates**: 7-level gates (L1-L7) from task completion to regression testing
 - **Human-in-the-Loop**: Human approval at phase transitions only
 - **Real-time Observability**: Elasticsearch + Grafana dashboards
+- **Token & Cost Tracking**: Per-AI, per-phase cost calculation with real-time monitoring
+
+### Multi-Level Consensus System
+
+The framework implements a sophisticated 4-level consensus mechanism for comprehensive validation:
+
+```
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                         MULTI-LEVEL CONSENSUS                                │
+├─────────────────────────────────────────────────────────────────────────────┤
+│                                                                              │
+│  LEVEL 1: DECISION CONSENSUS (Architecture Decisions)                        │
+│  ├─ Technology choices (JWT vs Session, REST vs GraphQL)                    │
+│  ├─ 3-way AI voting with weighted preferences                               │
+│  ├─ Auto-generates ADR (Architecture Decision Records)                      │
+│  └─ Negotiation mechanism for deadlock resolution                           │
+│                                                                              │
+│  LEVEL 2: CHANGE CONSENSUS (Code Reviews)                                    │
+│  ├─ Per-file review with aggregate scores                                   │
+│  ├─ Security, code quality, maintainability analysis                        │
+│  ├─ Auto-fixable issue detection (style, naming)                            │
+│  └─ Critical/high/medium severity categorization                            │
+│                                                                              │
+│  LEVEL 3: ARTIFACT CONSENSUS (Document Reviews)                              │
+│  ├─ Completeness, consistency, clarity, feasibility scoring                 │
+│  ├─ Consolidated feedback with actionable items                             │
+│  ├─ Related decisions/changes linking                                       │
+│  └─ Integration readiness flag                                              │
+│                                                                              │
+│  LEVEL 4: INTEGRATION CONSENSUS (System Integration)                         │
+│  ├─ Component compatibility checking                                        │
+│  ├─ API/Event/Data contract validation                                      │
+│  ├─ Cross-cutting concern detection                                         │
+│  └─ Security boundary analysis                                              │
+│                                                                              │
+└─────────────────────────────────────────────────────────────────────────────┘
+```
+
+**Phase-Level Configuration**:
+
+| Phase | Decision (L1) | Change (L2) | Artifact (L3) | Integration (L4) |
+|-------|---------------|-------------|---------------|------------------|
+| REQUIREMENTS | ❌ | ❌ | ✅ | ❌ |
+| DESIGN | ✅ | ❌ | ✅ | ❌ |
+| ARCHITECTURE | ✅ | ❌ | ✅ | ❌ |
+| PLANNING | ✅ | ❌ | ✅ | ❌ |
+| DEVELOPMENT | ✅ | ✅ | ❌ | ✅ |
+| TESTING | ❌ | ✅ | ✅ | ✅ |
+| DEPLOYMENT | ❌ | ❌ | ✅ | ✅ |
+
+> **Documentation**: See [Multi-Level Consensus](docs/multi-level-consensus.md) for detailed usage examples.
+
+### Token & Cost Tracking
+
+Real-time tracking of AI token usage with cost calculation:
+
+| AI Provider | Model | Input (per 1M) | Output (per 1M) |
+|-------------|-------|----------------|-----------------|
+| **Anthropic** | Claude Opus 4 | $15.00 | $75.00 |
+| **OpenAI** | GPT-5.2 | $1.75 | $14.00 |
+| **Google** | Gemini 3 Flash | $0.50 | $3.00 |
+
+**Tracking Granularity**:
+- Per-invocation token counts
+- Per-phase aggregated costs
+- Per-project total costs
+- Real-time Grafana dashboards
 
 ### Brownfield Support (Large Codebases)
 - **Codebase Intelligence**: AST parsing, symbol extraction, dependency graphs
@@ -149,7 +217,7 @@ The brain of the framework. Orchestrates all other servers and guides the workfl
 #### 2. AI Gateway MCP Server
 **Location**: `ai-gateway-mcp-server/`
 
-Unified access to multiple AI systems for review and consensus.
+Unified access to multiple AI systems for review and consensus. Includes the 4-level consensus engine.
 
 | Tool | Description |
 |------|-------------|
@@ -158,6 +226,19 @@ Unified access to multiple AI systems for review and consensus.
 | `ai_review_artifact` | Submit artifact for ChatGPT review |
 | `ai_challenge_artifact` | Submit artifact for Gemini challenge |
 | `ai_check_consensus` | Check if all AIs approved |
+| `ai_negotiate` | Facilitate AI negotiation on disagreements |
+| `ai_decision_consensus` | **Level 1**: Architecture decision consensus |
+| `ai_change_consensus` | **Level 2**: Code change review consensus |
+| `ai_artifact_consensus` | **Level 3**: Artifact review consensus |
+| `ai_integration_consensus` | **Level 4**: Integration validation consensus |
+| `ai_get_consensus_session` | Get consensus session details |
+| `ai_list_consensus_sessions` | List all consensus sessions |
+| `ai_store_embedding` | **Semantic**: Store content embedding |
+| `ai_search_embeddings` | **Semantic**: Search similar embeddings |
+| `ai_find_similar_decisions` | **Semantic**: Find similar ADRs |
+| `ai_embed_decision` | **Semantic**: Embed architecture decision |
+| `ai_embed_artifact` | **Semantic**: Embed artifact content |
+| `ai_generate_embedding` | **Semantic**: Generate raw embedding |
 
 **AI Roles**:
 - `lead_analyst` - Requirements gathering
@@ -745,16 +826,22 @@ MyVibe_Framework/
 │   │   └── schemas/orchestrator.ts     # Tool schemas
 │   └── package.json
 │
-├── ai-gateway-mcp-server/              # Multi-AI gateway
+├── ai-gateway-mcp-server/              # Multi-AI gateway + Consensus Engine
 │   ├── src/
 │   │   ├── index.ts                    # MCP server entry
 │   │   ├── constants.ts                # System prompts
-│   │   ├── types.ts                    # TypeScript types
-│   │   ├── schemas/prompts.ts          # Zod schemas
+│   │   ├── types/
+│   │   │   └── consensus.ts            # 4-level consensus types (726 lines)
+│   │   ├── schemas/
+│   │   │   ├── prompts.ts              # Zod schemas
+│   │   │   └── consensus.ts            # Consensus validation schemas
 │   │   └── services/
 │   │       ├── openai-client.ts        # ChatGPT client
 │   │       ├── google-client.ts        # Gemini client
-│   │       └── logger.ts               # Elasticsearch logger
+│   │       ├── consensus-engine.ts     # 4-level consensus engine (1172 lines)
+│   │       └── logger.ts               # Elasticsearch logger + token tracking
+│   ├── __tests__/
+│   │   └── consensus-engine/           # Comprehensive test suite (88 tests)
 │   └── package.json
 │
 ├── project-state-mcp-server/           # State management
@@ -969,6 +1056,51 @@ sudo sysctl -w vm.max_map_count=262144
 - [x] Multi-project dashboard (`sdlc-multi-project.json`)
 - [x] Agent collaboration visualization (`sdlc-agent-collaboration.json`)
 - [x] Automated rollback on failed deployments (`sdlc_rollback`, `sdlc_check_deployment_health`)
+- [x] **4-Level Consensus Engine** - Decision, Change, Artifact, Integration consensus
+- [x] **Architecture Decision Records (ADR)** - Auto-generated from consensus
+- [x] **Deterministic Consensus Rules** - Majority voting, negotiation, escalation
+- [x] **Per-file Code Review** - Aggregate scores, auto-fix detection
+- [x] **Integration Validation** - Contract checking, cross-cutting concern detection
+
+### Recently Implemented: Vector Store (Semantic Search)
+
+> **Enhancement Complete**: Semantic intelligence layer added on top of the existing deterministic decision and context orchestration systems.
+
+#### Vector Store Features
+
+| Tool | Description | Status |
+|------|-------------|--------|
+| `ai_store_embedding` | Store content embeddings in vector database | ✅ Implemented |
+| `ai_search_embeddings` | Semantic similarity search across embeddings | ✅ Implemented |
+| `ai_find_similar_decisions` | Find ADRs similar to a query | ✅ Implemented |
+| `ai_embed_decision` | Generate and store decision embeddings | ✅ Implemented |
+| `ai_embed_artifact` | Generate and store artifact embeddings | ✅ Implemented |
+| `ai_generate_embedding` | Generate raw embedding vectors | ✅ Implemented |
+
+**Architecture**:
+- **Embedding Model**: OpenAI `text-embedding-3-small` (1536 dimensions)
+- **Vector Store**: PostgreSQL + pgvector extension
+- **Similarity Search**: Cosine distance with IVFFlat indexing
+
+**Use Cases**:
+- Find similar past architecture decisions when making new choices
+- Discover related artifacts across project phases
+- Semantic search across code patterns and documentation
+
+**Database Setup**:
+```bash
+# Run migration for pgvector support
+cd project-state-mcp-server
+npx prisma migrate dev --name add_vector_store
+```
+
+### Planned Enhancements
+
+| Feature | Status | Description |
+|---------|--------|-------------|
+| Decision Auto-Trigger | Planned | Pattern-based automatic consensus initiation |
+| Cross-Project Similarity | Planned | Find similar decisions across all projects |
+| Embedding Caching | Planned | Cache embeddings for repeated queries |
 
 ### Brownfield Support (Existing Large Codebase Adaptation)
 
