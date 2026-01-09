@@ -46,18 +46,33 @@ enum PhaseStatus {
 }
 
 enum ArtifactType {
+  // Requirements Phase
   REQUIREMENTS
   USER_STORIES
-  WIREFRAMES
-  MOCKUPS
-  DESIGN_TOKENS
-  COMPONENT_MAP
-  FIGMA_URL
+
+  // Design Phase - Figma MCP Connector artifacts
+  DESIGN_BRIEF          // Intent, principles, constraints
+  FIGMA_DRAFT           // Generated or modified Figma state
+  UI_BASELINE           // Extracted existing UI snapshot (brownfield)
+  DESIGN_REVIEW         // Agent feedback on design
+  DESIGN_APPROVAL       // Human sign-off record
+  DESIGN_DRIFT_REPORT   // Drift detection results
+  WIREFRAMES            // Low-fidelity wireframes
+  MOCKUPS               // High-fidelity mockups
+  DESIGN_TOKENS         // Color, typography, spacing tokens
+  COMPONENT_MAP         // Component taxonomy and mapping
+  FIGMA_URL             // Link to Figma file
+
+  // Architecture Phase
   ARCHITECTURE
   API_CONTRACTS
   DATA_MODEL
+
+  // Planning Phase
   EPIC_BREAKDOWN
   TASK_LIST
+
+  // Development & Testing
   CODE
   TEST_PLAN
   DOCUMENTATION

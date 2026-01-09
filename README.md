@@ -9,7 +9,7 @@ MyVibe Framework enables fully automated software development through AI orchest
 ```
 ┌───────────────────────────────────────────────────────────────────────────────────────────────┐
 │                                      MyVibe Framework                                          │
-│                        14 MCP Servers • 7-Phase SDLC • Multi-AI Consensus                      │
+│                        15 MCP Servers • 7-Phase SDLC • Multi-AI Consensus                      │
 ├───────────────────────────────────────────────────────────────────────────────────────────────┤
 │                                                                                                │
 │  ╔════════════════════════════════════════════════════════════════════════════════════════╗   │
@@ -186,7 +186,7 @@ Human OK       Human OK     Human OK        Human OK     Sprint OK      Human OK
 
 > **Note**: Max iterations are configurable per phase using `state_update_phase_max_iterations`. Values shown are defaults.
 
-## Components (14 MCP Servers)
+## Components (15 MCP Servers)
 
 ### Core Servers
 
@@ -325,9 +325,35 @@ UI/UX design tools with Figma integration, design tokens, and accessibility revi
 | `design_review_consistency` | Check design system consistency |
 | `design_generate_component_map` | Generate frontend component mapping |
 
+#### 6. Figma MCP Connector
+**Location**: `figma-mcp-connector/`
+
+Deterministic Figma MCP Connector for design automation with human-in-the-loop. This connector is **not a creative agent** - it is a mechanical execution layer that translates approved design intents into Figma operations and extracts structured information from existing designs.
+
+**Design Principles (Non-Negotiable)**:
+1. No autonomous creativity - all actions are driven by upstream artifacts
+2. Deterministic API usage - idempotent where possible
+3. Human approval required before finalization
+4. All actions logged as design artifacts
+5. Reversible operations (new files, new pages, versioned frames)
+
+| Tool | Description |
+|------|-------------|
+| `figma_create_file` | Create new Figma file for project/iteration (additive, reversible) |
+| `figma_create_page` | Create versioned page container (draft/baseline/approved) |
+| `figma_generate_frames` | Generate frames from Design Brief (deterministic) |
+| `figma_apply_design_tokens` | Apply approved color/typography/spacing tokens |
+| `figma_extract_ui_baseline` | Extract UI structure for brownfield analysis |
+| `figma_detect_design_drift` | Identify style drift vs baseline |
+| `figma_publish_iteration` | Mark designs as approved (REQUIRES human approval) |
+
+**Supported Flows**:
+- **Greenfield**: Design Brief → Draft Generation → Review → Human Approval
+- **Brownfield**: Baseline Extraction → Drift Detection → Incremental Refactor → Approval
+
 ### Brownfield Support Servers
 
-#### 6. Repo Indexer MCP Server
+#### 7. Repo Indexer MCP Server
 **Location**: `repo-indexer-mcp-server/`
 
 Codebase intelligence through indexing, symbol tracking, and dependency analysis.
@@ -343,7 +369,7 @@ Codebase intelligence through indexing, symbol tracking, and dependency analysis
 | `repo_get_hotspots` | Find code hotspots (dependents/complexity/churn) |
 | `repo_search` | Search symbols across codebase |
 
-#### 7. Context Orchestrator MCP Server
+#### 8. Context Orchestrator MCP Server
 **Location**: `context-orchestrator-mcp-server/`
 
 Intelligent context selection and token budget management for large codebases.
@@ -357,7 +383,7 @@ Intelligent context selection and token budget management for large codebases.
 | `context_chunk_file` | Split file into semantic chunks |
 | `context_estimate_tokens` | Estimate token counts for files |
 
-#### 8. Delivery Planner MCP Server
+#### 9. Delivery Planner MCP Server
 **Location**: `delivery-planner-mcp-server/`
 
 Incremental delivery planning - slices large changes into reviewable PRs.
@@ -375,7 +401,7 @@ Incremental delivery planning - slices large changes into reviewable PRs.
 | `delivery_create_plan` | Create complete delivery plan |
 | `delivery_validate_plan` | Validate delivery plan |
 
-#### 9. Test Intelligence MCP Server
+#### 10. Test Intelligence MCP Server
 **Location**: `test-intelligence-mcp-server/`
 
 Smart test selection and flaky test detection.
@@ -394,7 +420,7 @@ Smart test selection and flaky test detection.
 | `test_record_run` | Record test run results |
 | `test_history` | Get test run history |
 
-#### 10. Architecture Guardrails MCP Server
+#### 11. Architecture Guardrails MCP Server
 **Location**: `arch-guardrails-mcp-server/`
 
 Architecture-level linting and enforcement.
@@ -411,7 +437,7 @@ Architecture-level linting and enforcement.
 | `arch_report` | Generate analysis report |
 | `arch_score` | Get architecture health score |
 
-#### 11. PR Orchestrator MCP Server
+#### 12. PR Orchestrator MCP Server
 **Location**: `pr-orchestrator-mcp-server/`
 
 VCS-native workflow with PR templates, CODEOWNERS, and AI provenance.
@@ -433,7 +459,7 @@ VCS-native workflow with PR templates, CODEOWNERS, and AI provenance.
 | `pr_init_workflow` | Initialize workflow configuration |
 | `pr_generate_labels` | Generate appropriate labels |
 
-#### 12. Hotspot Analyzer MCP Server
+#### 13. Hotspot Analyzer MCP Server
 **Location**: `hotspot-analyzer-mcp-server/`
 
 Git churn analysis, bug-prone detection, and ownership mapping.
@@ -456,7 +482,7 @@ Git churn analysis, bug-prone detection, and ownership mapping.
 | `authors_file` | Get authors for a file |
 | `authors_inactive` | Find files with inactive owners |
 
-#### 13. Repo Fingerprint MCP Server
+#### 14. Repo Fingerprint MCP Server
 **Location**: `repo-fingerprint-mcp-server/`
 
 Learns project "dialect" - coding style, patterns, and conventions.
@@ -480,7 +506,7 @@ Learns project "dialect" - coding style, patterns, and conventions.
 | `fingerprint_template` | Generate code templates |
 | `fingerprint_suggest` | Suggest naming conventions |
 
-#### 14. Session Persistence MCP Server
+#### 15. Session Persistence MCP Server
 **Location**: `session-persistence-mcp-server/`
 
 Context preservation and session recovery for large projects.
@@ -695,6 +721,13 @@ Add to `~/Library/Application Support/Claude/claude_desktop_config.json`:
         "FIGMA_ACCESS_TOKEN": "figd_your-token"
       }
     },
+    "figma-mcp-connector": {
+      "command": "node",
+      "args": ["/path/to/figma-mcp-connector/dist/index.js"],
+      "env": {
+        "FIGMA_ACCESS_TOKEN": "figd_your-token"
+      }
+    },
     "repo-indexer": {
       "command": "node",
       "args": ["/path/to/repo-indexer-mcp-server/dist/index.js"]
@@ -873,6 +906,15 @@ MyVibe_Framework/
 │   │   ├── schemas/design.ts           # Tool schemas
 │   │   └── services/
 │   │       └── design.ts               # Figma, tokens, accessibility
+│   └── package.json
+│
+├── figma-mcp-connector/                # Deterministic Figma integration
+│   ├── src/
+│   │   ├── index.ts                    # MCP server entry (7 tools)
+│   │   ├── types/index.ts              # Type definitions
+│   │   ├── schemas/index.ts            # Zod schemas for tool validation
+│   │   └── services/
+│   │       └── figma-service.ts        # Figma operations + audit log
 │   └── package.json
 │
 ├── repo-indexer-mcp-server/            # Codebase intelligence
