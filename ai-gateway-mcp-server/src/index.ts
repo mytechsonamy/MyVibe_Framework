@@ -1000,13 +1000,473 @@ Respond in JSON format:
 );
 
 // ============================================================================
+// MULTI-LEVEL CONSENSUS TOOLS
+// ============================================================================
+
+import { consensusEngine } from "./services/consensus-engine.js";
+import {
+  RunDecisionConsensusSchema,
+  RunChangeConsensusSchema,
+  RunArtifactConsensusSchema,
+  RunIntegrationConsensusSchema,
+  GetConsensusSessionSchema,
+  ListConsensusSessionsSchema
+} from "./schemas/consensus.js";
+import { ConsensusLevel } from "./types/consensus.js";
+
+// ============================================================================
+// TOOL: ai_decision_consensus (Level 1)
+// ============================================================================
+server.tool(
+  "ai_decision_consensus",
+  `Run multi-agent consensus on an architectural or design decision.
+
+Level 1 Consensus: Used for technology choices, architecture patterns, and strategic decisions.
+All 3 AI agents (Claude, ChatGPT, Gemini) evaluate options and negotiate to reach consensus.
+Generates an Architecture Decision Record (ADR) when decision is made.
+
+Example use cases:
+- "JWT vs Session authentication"
+- "Microservices vs Monolith"
+- "PostgreSQL vs MongoDB"
+- "REST vs GraphQL API"`,
+  RunDecisionConsensusSchema.shape,
+  async (params) => {
+    const startTime = Date.now();
+    try {
+      const result = await consensusEngine.runDecisionConsensus(
+        {
+          id: `decision-${Date.now()}`,
+          ...params.proposal,
+          createdBy: 'claude',
+          createdAt: new Date().toISOString(),
+          status: 'reviewing'
+        },
+        params.projectContext
+      );
+
+      // Log the consensus operation
+      logger.logAIInvocation(
+        params.proposal.projectId,
+        params.projectName || 'unknown',
+        'multi',
+        params.phase || 'decision',
+        'consensus_decision',
+        'orchestrator',
+        null,
+        Date.now() - startTime,
+        result.outcome === 'approved',
+        result.outcome === 'approved',
+        'claude+chatgpt+gemini'
+      );
+
+      return {
+        content: [{
+          type: "text",
+          text: JSON.stringify({
+            success: true,
+            level: "DECISION",
+            outcome: result.outcome,
+            selectedOption: result.selectedOption,
+            rationale: result.rationale,
+            votes: {
+              claude: { approved: result.votes.claude.approved, confidence: result.votes.claude.confidence },
+              chatgpt: { approved: result.votes.chatgpt.approved, confidence: result.votes.chatgpt.confidence },
+              gemini: { approved: result.votes.gemini.approved, confidence: result.votes.gemini.confidence }
+            },
+            disagreements: result.disagreements.length,
+            resolvedThrough: result.resolvedThrough,
+            adr: result.adr,
+            message: result.outcome === 'approved'
+              ? `✅ Decision consensus reached: ${result.adr?.decision || result.rationale}`
+              : result.outcome === 'escalated'
+                ? `⚠️ Decision requires human input. ${result.disagreements.length} unresolved disagreement(s).`
+                : `🔄 Decision needs revision. See disagreements for details.`
+          }, null, 2)
+        }]
+      };
+    } catch (error) {
+      const errorMessage = error instanceof Error ? error.message : "Unknown error";
+      return {
+        content: [{
+          type: "text",
+          text: JSON.stringify({ success: false, error: errorMessage }, null, 2)
+        }],
+        isError: true
+      };
+    }
+  }
+);
+
+// ============================================================================
+// TOOL: ai_change_consensus (Level 2)
+// ============================================================================
+server.tool(
+  "ai_change_consensus",
+  `Run multi-agent consensus on code changes at the file/changeset level.
+
+Level 2 Consensus: Granular code review for each file in a changeset.
+Both ChatGPT and Gemini review each file independently, identifying:
+- Bugs and logic errors
+- Security vulnerabilities
+- Performance issues
+- Code style and naming
+- Test coverage needs
+
+Returns per-file approval status and consolidated concerns.`,
+  RunChangeConsensusSchema.shape,
+  async (params) => {
+    const startTime = Date.now();
+    try {
+      const result = await consensusEngine.runChangeConsensus(
+        {
+          id: `changeset-${Date.now()}`,
+          ...params.changeSet,
+          status: 'reviewing',
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString()
+        },
+        params.projectContext
+      );
+
+      logger.logAIInvocation(
+        params.changeSet.projectId,
+        params.projectName || 'unknown',
+        'multi',
+        params.phase || 'development',
+        'consensus_change',
+        'code_reviewer',
+        null,
+        Date.now() - startTime,
+        result.outcome === 'approved',
+        result.outcome === 'approved',
+        'chatgpt+gemini'
+      );
+
+      return {
+        content: [{
+          type: "text",
+          text: JSON.stringify({
+            success: true,
+            level: "CHANGE",
+            outcome: result.outcome,
+            filesReviewed: result.fileResults.length,
+            filesApproved: result.fileResults.filter(f => f.outcome === 'approved').length,
+            aggregateScores: result.aggregateScores,
+            blockingIssues: result.blockingIssues.length,
+            mustFix: result.mustFix.length,
+            shouldFix: result.shouldFix.length,
+            autoFixable: result.autoFixable.length,
+            fileResults: result.fileResults.map(f => ({
+              path: f.path,
+              outcome: f.outcome,
+              blockers: f.blockers.length,
+              suggestions: f.suggestions.length
+            })),
+            details: {
+              blockingIssues: result.blockingIssues,
+              mustFix: result.mustFix,
+              autoFixable: result.autoFixable
+            },
+            message: result.outcome === 'approved'
+              ? `✅ All ${result.fileResults.length} file(s) approved. Code quality: ${result.aggregateScores.codeQuality}/100`
+              : result.outcome === 'rejected'
+                ? `❌ ${result.blockingIssues.length} critical issue(s) found. Must fix before proceeding.`
+                : `🔄 ${result.mustFix.length} issue(s) need fixing. ${result.autoFixable.length} can be auto-fixed.`
+          }, null, 2)
+        }]
+      };
+    } catch (error) {
+      const errorMessage = error instanceof Error ? error.message : "Unknown error";
+      return {
+        content: [{
+          type: "text",
+          text: JSON.stringify({ success: false, error: errorMessage }, null, 2)
+        }],
+        isError: true
+      };
+    }
+  }
+);
+
+// ============================================================================
+// TOOL: ai_artifact_consensus (Level 3 - Enhanced)
+// ============================================================================
+server.tool(
+  "ai_artifact_consensus",
+  `Run enhanced multi-agent consensus on an artifact (document, design, etc.).
+
+Level 3 Consensus: Full artifact review with consolidated feedback.
+All 3 agents review for completeness, consistency, clarity, and feasibility.
+Consolidates feedback into actionable items with priority levels.
+
+Supports linking to related decisions (Level 1) and changes (Level 2).`,
+  RunArtifactConsensusSchema.shape,
+  async (params) => {
+    const startTime = Date.now();
+    try {
+      const result = await consensusEngine.runArtifactConsensus(params.request);
+
+      logger.logAIInvocation(
+        params.request.projectId,
+        params.projectName || 'unknown',
+        'multi',
+        params.phase || params.request.artifactType,
+        'consensus_artifact',
+        'reviewer',
+        null,
+        Date.now() - startTime,
+        result.outcome === 'approved',
+        result.outcome === 'approved',
+        'claude+chatgpt+gemini'
+      );
+
+      return {
+        content: [{
+          type: "text",
+          text: JSON.stringify({
+            success: true,
+            level: "ARTIFACT",
+            outcome: result.outcome,
+            artifactType: params.request.artifactType,
+            overallScore: result.consolidatedFeedback.overallScore,
+            reviews: {
+              claude: { approved: result.reviews.claude.approved, completeness: result.reviews.claude.completeness },
+              chatgpt: { approved: result.reviews.chatgpt.approved, completeness: result.reviews.chatgpt.completeness },
+              gemini: { approved: result.reviews.gemini.approved, completeness: result.reviews.gemini.completeness }
+            },
+            issues: {
+              critical: result.consolidatedFeedback.criticalIssues.length,
+              major: result.consolidatedFeedback.majorIssues.length,
+              minor: result.consolidatedFeedback.minorIssues.length
+            },
+            actionItems: {
+              required: result.consolidatedFeedback.requiredChanges,
+              recommended: result.consolidatedFeedback.recommendedChanges,
+              optional: result.consolidatedFeedback.optionalEnhancements
+            },
+            readyForIntegrationReview: result.readyForIntegrationReview,
+            message: result.outcome === 'approved'
+              ? `✅ Artifact approved with score ${result.consolidatedFeedback.overallScore}/100. Ready for integration review.`
+              : result.outcome === 'rejected'
+                ? `❌ ${result.consolidatedFeedback.criticalIssues.length} critical issue(s) must be resolved.`
+                : `🔄 ${result.consolidatedFeedback.requiredChanges.length} required change(s). See action items.`
+          }, null, 2)
+        }]
+      };
+    } catch (error) {
+      const errorMessage = error instanceof Error ? error.message : "Unknown error";
+      return {
+        content: [{
+          type: "text",
+          text: JSON.stringify({ success: false, error: errorMessage }, null, 2)
+        }],
+        isError: true
+      };
+    }
+  }
+);
+
+// ============================================================================
+// TOOL: ai_integration_consensus (Level 4)
+// ============================================================================
+server.tool(
+  "ai_integration_consensus",
+  `Run multi-agent consensus on integration between components.
+
+Level 4 Consensus: Cross-component validation for:
+- API contract alignment (Frontend + Backend)
+- Data flow correctness (Database + Service layer)
+- Security boundary enforcement
+- Event flow validation
+- Dependency compatibility
+
+Ensures components work together correctly before deployment.`,
+  RunIntegrationConsensusSchema.shape,
+  async (params) => {
+    const startTime = Date.now();
+    try {
+      const result = await consensusEngine.runIntegrationConsensus(params.request);
+
+      logger.logAIInvocation(
+        params.request.projectId,
+        params.projectName || 'unknown',
+        'multi',
+        params.phase || 'integration',
+        'consensus_integration',
+        'architect',
+        null,
+        Date.now() - startTime,
+        result.outcome === 'approved',
+        result.outcome === 'approved',
+        'chatgpt+gemini'
+      );
+
+      return {
+        content: [{
+          type: "text",
+          text: JSON.stringify({
+            success: true,
+            level: "INTEGRATION",
+            outcome: result.outcome,
+            scope: result.scope,
+            components: {
+              total: result.componentResults.length,
+              compatible: result.componentResults.filter(c => c.compatible).length
+            },
+            contracts: {
+              total: result.contractResults.length,
+              valid: result.contractResults.filter(c => c.valid).length
+            },
+            crossCuttingIssues: result.crossCuttingIssues.length,
+            recommendations: result.recommendations.map(r => ({
+              priority: r.priority,
+              category: r.category,
+              action: r.suggestedAction
+            })),
+            details: {
+              componentResults: result.componentResults,
+              contractResults: result.contractResults,
+              crossCuttingIssues: result.crossCuttingIssues
+            },
+            message: result.outcome === 'approved'
+              ? `✅ Integration validated. All ${result.componentResults.length} components compatible.`
+              : result.outcome === 'rejected'
+                ? `❌ Integration blocked. ${result.crossCuttingIssues.filter(i => i.severity === 'critical').length} critical issue(s).`
+                : `🔄 ${result.recommendations.filter(r => r.priority === 'high').length} high-priority issue(s) to address.`
+          }, null, 2)
+        }]
+      };
+    } catch (error) {
+      const errorMessage = error instanceof Error ? error.message : "Unknown error";
+      return {
+        content: [{
+          type: "text",
+          text: JSON.stringify({ success: false, error: errorMessage }, null, 2)
+        }],
+        isError: true
+      };
+    }
+  }
+);
+
+// ============================================================================
+// TOOL: ai_get_consensus_session
+// ============================================================================
+server.tool(
+  "ai_get_consensus_session",
+  "Get details of a consensus session including all events and results",
+  GetConsensusSessionSchema.shape,
+  async (params) => {
+    try {
+      const session = consensusEngine.getSession(params.sessionId);
+
+      if (!session) {
+        return {
+          content: [{
+            type: "text",
+            text: JSON.stringify({
+              success: false,
+              error: `Session not found: ${params.sessionId}`
+            }, null, 2)
+          }],
+          isError: true
+        };
+      }
+
+      return {
+        content: [{
+          type: "text",
+          text: JSON.stringify({
+            success: true,
+            session: {
+              id: session.id,
+              projectId: session.projectId,
+              level: session.level,
+              status: session.status,
+              outcome: session.outcome,
+              currentRound: session.currentRound,
+              maxRounds: session.maxRounds,
+              startedAt: session.startedAt,
+              completedAt: session.completedAt,
+              participants: session.participants,
+              events: session.events,
+              result: session.result
+            }
+          }, null, 2)
+        }]
+      };
+    } catch (error) {
+      const errorMessage = error instanceof Error ? error.message : "Unknown error";
+      return {
+        content: [{
+          type: "text",
+          text: JSON.stringify({ success: false, error: errorMessage }, null, 2)
+        }],
+        isError: true
+      };
+    }
+  }
+);
+
+// ============================================================================
+// TOOL: ai_list_consensus_sessions
+// ============================================================================
+server.tool(
+  "ai_list_consensus_sessions",
+  "List consensus sessions with optional filters",
+  ListConsensusSessionsSchema.shape,
+  async (params) => {
+    try {
+      let sessions = consensusEngine.getAllSessions(params.projectId);
+
+      // Apply filters
+      if (params.level) {
+        sessions = sessions.filter(s => s.level === params.level);
+      }
+      if (params.status) {
+        sessions = sessions.filter(s => s.status === params.status);
+      }
+
+      return {
+        content: [{
+          type: "text",
+          text: JSON.stringify({
+            success: true,
+            count: sessions.length,
+            sessions: sessions.map(s => ({
+              id: s.id,
+              projectId: s.projectId,
+              level: s.level,
+              status: s.status,
+              outcome: s.outcome,
+              startedAt: s.startedAt,
+              completedAt: s.completedAt
+            }))
+          }, null, 2)
+        }]
+      };
+    } catch (error) {
+      const errorMessage = error instanceof Error ? error.message : "Unknown error";
+      return {
+        content: [{
+          type: "text",
+          text: JSON.stringify({ success: false, error: errorMessage }, null, 2)
+        }],
+        isError: true
+      };
+    }
+  }
+);
+
+// ============================================================================
 // START SERVER
 // ============================================================================
 async function main() {
   // Validate required environment variables
   const requiredEnvVars = ["OPENAI_API_KEY", "GOOGLE_API_KEY"];
   const missingVars = requiredEnvVars.filter(v => !process.env[v]);
-  
+
   if (missingVars.length > 0) {
     console.error(`Missing required environment variables: ${missingVars.join(", ")}`);
     console.error("Please set these in your environment or .env file.");
@@ -1015,9 +1475,12 @@ async function main() {
 
   const transport = new StdioServerTransport();
   await server.connect(transport);
-  
+
   console.error("AI Gateway MCP Server started successfully");
-  console.error("Available tools: ai_invoke_chatgpt, ai_invoke_gemini, ai_review_artifact, ai_challenge_artifact, ai_check_consensus, ai_negotiate");
+  console.error("Available tools:");
+  console.error("  - Basic: ai_invoke_chatgpt, ai_invoke_gemini, ai_review_artifact, ai_challenge_artifact, ai_check_consensus, ai_negotiate");
+  console.error("  - Multi-Level Consensus: ai_decision_consensus, ai_change_consensus, ai_artifact_consensus, ai_integration_consensus");
+  console.error("  - Session Management: ai_get_consensus_session, ai_list_consensus_sessions");
 }
 
 main().catch((error) => {
