@@ -1491,6 +1491,12 @@ server.tool(
 // import { getEmbeddingService } from "./services/embedding-service.js";
 // Schemas imported inline to avoid circular dependencies
 
+// Import canonical embedding constants
+const {
+  EMBEDDING_MODEL: CANONICAL_EMBEDDING_MODEL,
+  EMBEDDING_DIMENSIONS: CANONICAL_EMBEDDING_DIMENSIONS
+} = await import("./constants/embedding.js");
+
 const embeddingService = await (async () => {
   const { getEmbeddingService } = await import("./services/embedding-service.js");
   return getEmbeddingService();
@@ -1521,8 +1527,8 @@ server.tool(
           text: JSON.stringify({
             success: true,
             contentHash: result.contentHash,
-            dimensions: 1536,
-            model: "text-embedding-3-small",
+            dimensions: CANONICAL_EMBEDDING_DIMENSIONS,
+            model: CANONICAL_EMBEDDING_MODEL,
             sql: result.sql,
             params: result.params.map((p, i) =>
               i === 7 ? `[${result.embedding.length} dimensions]` : p

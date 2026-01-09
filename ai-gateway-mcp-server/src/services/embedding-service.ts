@@ -10,17 +10,20 @@
 import { createHash } from 'crypto';
 import { getOpenAIClient } from './openai-client.js';
 import { getLogger } from './logger.js';
+import {
+  EMBEDDING_MODEL,
+  EMBEDDING_DIMENSIONS,
+  DEFAULT_SIMILARITY_THRESHOLD,
+  DEFAULT_SEARCH_LIMIT,
+  DEFAULT_DECISION_LIMIT,
+  MAX_EMBEDDING_TOKENS,
+  CHARS_PER_TOKEN
+} from '../constants/embedding.js';
 
 const logger = getLogger('embedding-service');
 
 // Embedding types matching database enum
 export type EmbeddingType = 'DECISION' | 'ARTIFACT' | 'CODE_PATTERN' | 'CONTEXT';
-
-// Configuration
-const EMBEDDING_MODEL = 'text-embedding-3-small';
-const EMBEDDING_DIMENSIONS = 1536;
-const DEFAULT_SIMILARITY_THRESHOLD = 0.7;
-const DEFAULT_SEARCH_LIMIT = 10;
 
 // Interfaces
 export interface EmbeddingMetadata {
@@ -192,7 +195,7 @@ export class EmbeddingService {
         $5::TEXT,           -- sourceType
         $6::TEXT,           -- content
         $7::TEXT,           -- contentHash
-        $8::vector(1536),   -- vector
+        $8::vector(${EMBEDDING_DIMENSIONS}),   -- vector
         $9::JSONB,          -- metadata
         $10::TEXT,          -- model
         $11::INTEGER        -- dimensions
@@ -236,9 +239,10 @@ export class EmbeddingService {
     const { embedding: queryEmbedding } = await this.generateEmbedding(query);
 
     // Prepare SQL using the search function
+    // Note: PostgreSQL function signature has hardcoded dimension
     const sql = `
       SELECT * FROM search_similar_embeddings(
-        $1::vector(1536),    -- query_vector
+        $1::vector(${EMBEDDING_DIMENSIONS}),    -- query_vector
         $2::"EmbeddingType", -- embedding_type
         $3::TEXT,            -- project_id (nullable)
         $4::INTEGER,         -- limit_count
@@ -265,15 +269,16 @@ export class EmbeddingService {
     sql: string;
     params: unknown[];
   }> {
-    const { query, projectId, limit = 5 } = request;
+    const { query, projectId, limit = DEFAULT_DECISION_LIMIT } = request;
 
     // Generate query embedding
     const { embedding: queryEmbedding } = await this.generateEmbedding(query);
 
     // Prepare SQL using the find_similar_decisions function
+    // Note: vector(1536) is hardcoded in PostgreSQL function signature
     const sql = `
       SELECT * FROM find_similar_decisions(
-        $1::vector(1536),  -- query_vector
+        $1::vector(${EMBEDDING_DIMENSIONS}),  -- query_vector
         $2::TEXT,          -- project_id (nullable)
         $3::INTEGER        -- limit_count
       );
@@ -363,12 +368,12 @@ export class EmbeddingService {
   /**
    * Prepare text for embedding by cleaning and truncating
    */
-  prepareTextForEmbedding(text: string, maxTokens: number = 8000): string {
+  prepareTextForEmbedding(text: string, maxTokens: number = MAX_EMBEDDING_TOKENS): string {
     // Remove excessive whitespace
     let cleaned = text.replace(/\s+/g, ' ').trim();
 
-    // Truncate if too long (rough estimate: 4 chars per token)
-    const maxChars = maxTokens * 4;
+    // Truncate if too long (rough estimate based on CHARS_PER_TOKEN)
+    const maxChars = maxTokens * CHARS_PER_TOKEN;
     if (cleaned.length > maxChars) {
       cleaned = cleaned.substring(0, maxChars) + '...';
     }

@@ -1081,6 +1081,22 @@ sudo sysctl -w vm.max_map_count=262144
 - **Embedding Model**: OpenAI `text-embedding-3-small` (1536 dimensions)
 - **Vector Store**: PostgreSQL + pgvector extension
 - **Similarity Search**: Cosine distance with IVFFlat indexing
+- **Canonical Constants**: All dimensions/thresholds defined in `src/constants/embedding.ts`
+
+**Integration Status**:
+| Component | Status | Notes |
+|-----------|--------|-------|
+| Embedding Generation | ✅ Activated | OpenAI API integration working |
+| Vector Storage | ✅ Activated | pgvector with IVFFlat index |
+| Semantic Search Primitives | ✅ Activated | `ai_search_embeddings`, `ai_find_similar_decisions` |
+| ADR Embedding | ✅ Available | `ai_embed_decision` tool ready |
+| Context Orchestrator Integration | 🟡 Not Yet Wired | Vector search available but orchestrator uses keyword/heuristic |
+| Embedding-Based Decision Reuse | 🟡 Opt-in | Tools available, not auto-triggered in consensus flow |
+
+**Similarity Thresholds**:
+- `ai_search_embeddings`: Default 0.7 threshold (enforced at DB level)
+- `ai_find_similar_decisions`: No threshold (returns top N ranked by similarity)
+- Caller decides what is "similar enough" based on returned scores
 
 **Use Cases**:
 - Find similar past architecture decisions when making new choices
