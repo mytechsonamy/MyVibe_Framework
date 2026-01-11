@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { cn } from '@/lib/utils';
@@ -64,9 +64,37 @@ function SidebarNav() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const projectId = searchParams.get('projectId');
+  const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
+
+  // Check localStorage for active task on mount
+  useEffect(() => {
+    const storedTaskId = localStorage.getItem('activeTaskId');
+    const storedProjectId = localStorage.getItem('activeTaskProjectId');
+    // Only use if it matches current project
+    if (storedTaskId && storedProjectId === projectId) {
+      setActiveTaskId(storedTaskId);
+    } else {
+      setActiveTaskId(null);
+    }
+  }, [projectId, pathname]);
+
+  // Check if we're on a task execution page (e.g., /tasks/[taskId])
+  const isOnTaskExecution = pathname?.startsWith('/tasks/') && pathname !== '/tasks';
+  const currentTaskPath = isOnTaskExecution ? pathname : null;
 
   // Helper to build href with projectId
   const buildHref = (basePath: string) => {
+    // If clicking Tasks menu, check if there's an active task to return to
+    if (basePath === '/tasks') {
+      // If on task execution page, preserve current URL
+      if (currentTaskPath) {
+        return projectId ? `${currentTaskPath}?projectId=${projectId}` : currentTaskPath;
+      }
+      // If there's an active task in localStorage, navigate to it
+      if (activeTaskId) {
+        return projectId ? `/tasks/${activeTaskId}?projectId=${projectId}` : `/tasks/${activeTaskId}`;
+      }
+    }
     return projectId ? `${basePath}?projectId=${projectId}` : basePath;
   };
 

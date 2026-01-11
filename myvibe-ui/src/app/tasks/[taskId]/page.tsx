@@ -147,7 +147,20 @@ function TaskExecutionContent() {
 
   useEffect(() => {
     fetchTask();
+    // Save active task to localStorage for navigation
+    if (projectId && taskId) {
+      localStorage.setItem('activeTaskId', taskId);
+      localStorage.setItem('activeTaskProjectId', projectId);
+    }
   }, [projectId, taskId]);
+
+  // Clear active task when completed
+  useEffect(() => {
+    if (task?.status === 'COMPLETED') {
+      localStorage.removeItem('activeTaskId');
+      localStorage.removeItem('activeTaskProjectId');
+    }
+  }, [task?.status]);
 
   // Start task execution
   const handleStartTask = async () => {
