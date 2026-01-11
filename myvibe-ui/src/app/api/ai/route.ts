@@ -115,6 +115,14 @@ export async function POST(request: NextRequest) {
       case 'execute_task':
         // Execute a development task with AI workflow
         try {
+          // Step 0: Create iteration record in database
+          const iterationResult = await callMCPTool('project-state', 'state_create_iteration', {
+            projectId: params.projectId,
+            claudeOutput: `Starting task execution: ${params.taskTitle}`,
+          }) as { success: boolean; iteration?: { number: number } };
+
+          const iterationNumber = iterationResult.iteration?.number || 1;
+
           // Step 1: Generate code with Claude (using ChatGPT as developer for now)
           const devPrompt = `You are a senior developer. Complete this task:
 
@@ -151,13 +159,36 @@ Generate the necessary code, configurations, or documentation. Be specific and c
             phase: 'DEVELOPMENT',
           }) as { challenges?: string; issues?: Array<{ severity: string }> };
 
-          // Step 4: Check consensus
+          // Step 4: Record review results to database
+          await callMCPTool('project-state', 'state_record_review', {
+            projectId: params.projectId,
+            iterationNumber,
+            chatgptReview: JSON.stringify(reviewResult),
+            geminiChallenge: JSON.stringify(challengeResult),
+          });
+
+          // Step 5: Check consensus
           const consensusResult = await callMCPTool('ai-gateway', 'ai_check_consensus', {
             artifact: generatedCode,
             artifactType: 'code',
             chatgptReview: JSON.stringify(reviewResult),
             geminiChallenge: JSON.stringify(challengeResult),
           }) as { consensus?: boolean; summary?: string };
+
+          // Step 6: Record consensus to database
+          const chatgptApproved = reviewResult.approved !== false;
+          const geminiApproved = !challengeResult.issues?.some(
+            (i: { severity: string }) => i.severity === 'critical' || i.severity === 'high'
+          );
+
+          await callMCPTool('project-state', 'state_record_consensus', {
+            projectId: params.projectId,
+            iterationNumber,
+            claudeApproved: true,
+            chatgptApproved,
+            geminiApproved,
+            notes: consensusResult.summary || 'Task execution completed',
+          });
 
           // Ensure all outputs are strings for display
           const formatReview = (review: unknown): string => {
@@ -188,6 +219,7 @@ Generate the necessary code, configurations, or documentation. Be specific and c
             geminiChallenge: formatChallenge(challengeResult.challenges || challengeResult.issues),
             consensus: consensusResult.consensus ?? true,
             summary: consensusResult.summary || 'Task completed successfully',
+            iterationNumber,
           };
         } catch (execError) {
           console.error('Task execution error:', execError);
