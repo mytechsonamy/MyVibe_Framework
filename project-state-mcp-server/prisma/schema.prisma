@@ -134,9 +134,52 @@ enum SprintStatus {
   CANCELLED    // Sprint iptal edildi
 }
 
+enum LicenseType {
+  TRIAL        // 30-day trial, max 3 projects
+  PRO          // 1-year license, max 10 projects
+  ENTERPRISE   // Unlimited projects, custom duration
+}
+
 // ============================================================================
 // MODELS
 // ============================================================================
+
+// User & License Management
+model User {
+  id           String    @id @default(uuid())
+  email        String    @unique
+  passwordHash String
+  name         String?
+
+  // Timestamps
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  // Relations
+  license      License?
+  projects     Project[]
+
+  @@map("users")
+}
+
+model License {
+  id          String      @id @default(uuid())
+  key         String      @unique
+  type        LicenseType @default(TRIAL)
+  maxProjects Int         @default(3)
+  expiresAt   DateTime?
+  isActive    Boolean     @default(true)
+
+  // Timestamps
+  createdAt   DateTime    @default(now())
+  activatedAt DateTime?
+
+  // Relations
+  userId      String?     @unique
+  user        User?       @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@map("licenses")
+}
 
 model Project {
   id          String        @id @default(uuid())
@@ -144,6 +187,10 @@ model Project {
   description String?
   status      ProjectStatus @default(ACTIVE)
   type        ProjectType   @default(GREENFIELD)
+
+  // Ownership
+  ownerId     String?
+  owner       User?         @relation(fields: [ownerId], references: [id], onDelete: SetNull)
 
   // Configuration
   maxIterationsPerPhase Int @default(5)

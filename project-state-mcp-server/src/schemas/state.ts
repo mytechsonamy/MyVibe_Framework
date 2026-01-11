@@ -90,7 +90,9 @@ export const CreateProjectSchema = z.object({
   // Project type - greenfield (new project) or brownfield (existing codebase)
   type: ProjectTypeSchema.optional().default("GREENFIELD").describe("Project type: GREENFIELD for new projects, BROWNFIELD for existing codebases"),
   // Brownfield-specific fields (required when type = BROWNFIELD)
-  existingRepoPath: z.string().optional().describe("Path to existing repository (required for BROWNFIELD projects)")
+  existingRepoPath: z.string().optional().describe("Path to existing repository (required for BROWNFIELD projects)"),
+  // Owner user ID (optional - for multi-tenant projects)
+  ownerId: z.string().uuid().optional().describe("Owner user UUID (for multi-tenant support)")
 }).strict();
 
 // Schema for linking brownfield analysis to a project
@@ -113,6 +115,14 @@ export const GetBrownfieldProjectsSchema = z.object({
 
 export const GetProjectSchema = z.object({
   projectId: z.string().uuid().describe("Project UUID")
+}).strict();
+
+export const ListProjectsSchema = z.object({
+  ownerId: z.string().uuid().optional().describe("Filter by owner user UUID"),
+  status: z.enum(["ACTIVE", "PAUSED", "COMPLETED", "CANCELLED"]).optional().describe("Filter by project status"),
+  type: ProjectTypeSchema.optional().describe("Filter by project type"),
+  limit: z.number().int().min(1).max(100).default(50).describe("Maximum number of projects to return"),
+  offset: z.number().int().min(0).default(0).describe("Offset for pagination")
 }).strict();
 
 // ============================================================================
@@ -320,11 +330,70 @@ export const AssignTaskToSprintSchema = z.object({
 }).strict();
 
 // ============================================================================
+// USER & LICENSE SCHEMAS
+// ============================================================================
+
+export const LicenseTypeSchema = z.enum([
+  "TRIAL",
+  "PRO",
+  "ENTERPRISE"
+]);
+
+export const CreateUserSchema = z.object({
+  email: z.string().email().describe("User email address"),
+  password: z.string().min(6).describe("User password (min 6 characters)"),
+  licenseKey: z.string().describe("License key to activate"),
+  name: z.string().optional().describe("User display name")
+}).strict();
+
+export const GetUserSchema = z.object({
+  email: z.string().email().optional().describe("User email"),
+  userId: z.string().uuid().optional().describe("User UUID")
+}).strict();
+
+export const ValidateLoginSchema = z.object({
+  email: z.string().email().describe("User email"),
+  password: z.string().describe("User password")
+}).strict();
+
+export const GetLicenseSchema = z.object({
+  key: z.string().optional().describe("License key"),
+  userId: z.string().uuid().optional().describe("User UUID")
+}).strict();
+
+export const CheckProjectLimitSchema = z.object({
+  userId: z.string().uuid().describe("User UUID")
+}).strict();
+
+export const CreateLicenseSchema = z.object({
+  key: z.string().describe("License key (e.g., MV-TRIAL-001)"),
+  type: LicenseTypeSchema.default("TRIAL").describe("License type"),
+  maxProjects: z.number().int().min(1).default(3).describe("Maximum projects allowed"),
+  expiresAt: z.string().datetime().optional().describe("Expiration date (ISO 8601)")
+}).strict();
+
+// ============================================================================
+// DECISIONS SCHEMAS
+// ============================================================================
+
+export const GetDecisionsSchema = z.object({
+  projectId: z.string().uuid().describe("Project UUID"),
+  status: z.string().optional().describe("Filter by decision status (proposed, accepted, deprecated, superseded)")
+}).strict();
+
+export const GetIterationHistorySchema = z.object({
+  projectId: z.string().uuid().describe("Project UUID"),
+  phaseType: PhaseTypeSchema.optional().describe("Filter by phase type"),
+  limit: z.number().int().min(1).max(50).default(10).describe("Maximum number of iterations to return")
+}).strict();
+
+// ============================================================================
 // EXPORT TYPES
 // ============================================================================
 
 export type CreateProjectInput = z.infer<typeof CreateProjectSchema>;
 export type GetProjectInput = z.infer<typeof GetProjectSchema>;
+export type ListProjectsInput = z.infer<typeof ListProjectsSchema>;
 export type LinkBrownfieldAnalysisInput = z.infer<typeof LinkBrownfieldAnalysisSchema>;
 export type GetBrownfieldProjectsInput = z.infer<typeof GetBrownfieldProjectsSchema>;
 export type GetPhaseInput = z.infer<typeof GetPhaseSchema>;
@@ -351,3 +420,11 @@ export type GetSprintsInput = z.infer<typeof GetSprintsSchema>;
 export type StartSprintInput = z.infer<typeof StartSprintSchema>;
 export type CompleteSprintInput = z.infer<typeof CompleteSprintSchema>;
 export type AssignTaskToSprintInput = z.infer<typeof AssignTaskToSprintSchema>;
+
+// User & License types
+export type CreateUserInput = z.infer<typeof CreateUserSchema>;
+export type GetUserInput = z.infer<typeof GetUserSchema>;
+export type ValidateLoginInput = z.infer<typeof ValidateLoginSchema>;
+export type GetLicenseInput = z.infer<typeof GetLicenseSchema>;
+export type CheckProjectLimitInput = z.infer<typeof CheckProjectLimitSchema>;
+export type CreateLicenseInput = z.infer<typeof CreateLicenseSchema>;

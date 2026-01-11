@@ -1,0 +1,16 @@
+[
+  {
+    "id": "699551a6-815e-4ce1-9ded-0599ef87e8ab",
+    "email": "test@example.com",
+    "passwordHash": "$2b$10$7KsG/GD1/irA/EpHYthc5uHxUmPJIZ1kg1gBZbcbx/0OjRX0.EcCC",
+    "licenseKey": "MV-TEST-123",
+    "createdAt": "2026-01-09T22:01:47.368Z"
+  },
+  {
+    "id": "2aec7e25-0511-4129-9c31-a7818243429f",
+    "email": "mustepe@gmail.com",
+    "passwordHash": "$2b$10$3u75fDdWH3MI7/Vt.3xOgOdL.92GdjyitPifN8.MCKoJ6kV8Thgti",
+    "licenseKey": "MV-123456",
+    "createdAt": "2026-01-09T22:04:33.302Z"
+  }
+]

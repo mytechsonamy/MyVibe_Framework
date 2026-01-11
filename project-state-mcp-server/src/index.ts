@@ -7,6 +7,7 @@ import { PHASE_CONFIGS, ConsensusStatus, PhaseStatus, PhaseType } from "./types.
 import {
   CreateProjectSchema,
   GetProjectSchema,
+  ListProjectsSchema,
   GetPhaseSchema,
   StartPhaseSchema,
   AdvancePhaseSchema,
@@ -32,8 +33,19 @@ import {
   GetSprintsSchema,
   StartSprintSchema,
   CompleteSprintSchema,
-  AssignTaskToSprintSchema
+  AssignTaskToSprintSchema,
+  // User & License schemas
+  CreateUserSchema,
+  GetUserSchema,
+  ValidateLoginSchema,
+  GetLicenseSchema,
+  CheckProjectLimitSchema,
+  CreateLicenseSchema,
+  // Decision schemas
+  GetDecisionsSchema,
+  GetIterationHistorySchema
 } from "./schemas/state.js";
+import bcrypt from "bcryptjs";
 
 // Create MCP Server
 const server = new McpServer({
@@ -109,6 +121,7 @@ server.tool(
           type: projectType,
           existingRepoPath: params.existingRepoPath,
           analyzedTechStack: [], // Will be populated by brownfield analysis
+          ownerId: params.ownerId, // Owner user ID for multi-tenant support
           // Create all phases upfront
           phases: {
             create: Object.keys(PHASE_CONFIGS).map(type => ({
@@ -263,6 +276,82 @@ server.tool(
 
       return {
         content: [{ type: "text", text: JSON.stringify({ success: true, project: summary }, null, 2) }]
+      };
+    } catch (error) {
+      return {
+        content: [{ type: "text", text: JSON.stringify({ success: false, error: String(error) }) }],
+        isError: true
+      };
+    }
+  }
+);
+
+// List projects with optional filters
+server.tool(
+  "state_list_projects",
+  "List all projects with optional filters (ownerId, status, type). Supports pagination.",
+  ListProjectsSchema.shape,
+  async (params) => {
+    try {
+      const db = getDb();
+
+      // Build where clause from filters
+      const where: Record<string, unknown> = {};
+      if (params.ownerId) where.ownerId = params.ownerId;
+      if (params.status) where.status = params.status;
+      if (params.type) where.type = params.type;
+
+      const [projects, total] = await Promise.all([
+        db.project.findMany({
+          where,
+          orderBy: { updatedAt: 'desc' },
+          take: params.limit || 50,
+          skip: params.offset || 0,
+          include: {
+            phases: {
+              select: {
+                type: true,
+                status: true,
+                currentIteration: true
+              }
+            }
+          }
+        }),
+        db.project.count({ where })
+      ]);
+
+      const projectSummaries = projects.map(project => ({
+        id: project.id,
+        name: project.name,
+        description: project.description,
+        type: project.type,
+        status: project.status,
+        currentPhase: project.currentPhaseType,
+        techStack: project.techStack,
+        ownerId: project.ownerId,
+        createdAt: project.createdAt,
+        updatedAt: project.updatedAt,
+        phaseProgress: project.phases.map(p => ({
+          type: p.type,
+          status: p.status,
+          iteration: p.currentIteration
+        }))
+      }));
+
+      return {
+        content: [{
+          type: "text",
+          text: JSON.stringify({
+            success: true,
+            projects: projectSummaries,
+            pagination: {
+              total,
+              limit: params.limit || 50,
+              offset: params.offset || 0,
+              hasMore: (params.offset || 0) + projectSummaries.length < total
+            }
+          }, null, 2)
+        }]
       };
     } catch (error) {
       return {
@@ -2344,6 +2433,591 @@ server.tool(
 );
 
 // ============================================================================
+// USER & LICENSE TOOLS
+// ============================================================================
+
+server.tool(
+  "state_create_user",
+  "Create a new user with license activation. The license key must exist and not be assigned to another user.",
+  CreateUserSchema.shape,
+  async (params) => {
+    try {
+      const db = getDb();
+
+      // Check if email already exists
+      const existingUser = await db.user.findUnique({
+        where: { email: params.email.toLowerCase() }
+      });
+
+      if (existingUser) {
+        return {
+          content: [{ type: "text", text: JSON.stringify({ success: false, error: "Email already registered" }) }],
+          isError: true
+        };
+      }
+
+      // Find and validate license
+      const license = await db.license.findUnique({
+        where: { key: params.licenseKey }
+      });
+
+      if (!license) {
+        return {
+          content: [{ type: "text", text: JSON.stringify({ success: false, error: "Invalid license key" }) }],
+          isError: true
+        };
+      }
+
+      if (license.userId) {
+        return {
+          content: [{ type: "text", text: JSON.stringify({ success: false, error: "License key already in use" }) }],
+          isError: true
+        };
+      }
+
+      if (!license.isActive) {
+        return {
+          content: [{ type: "text", text: JSON.stringify({ success: false, error: "License key is not active" }) }],
+          isError: true
+        };
+      }
+
+      if (license.expiresAt && new Date(license.expiresAt) < new Date()) {
+        return {
+          content: [{ type: "text", text: JSON.stringify({ success: false, error: "License key has expired" }) }],
+          isError: true
+        };
+      }
+
+      // Hash password
+      const passwordHash = await bcrypt.hash(params.password, 10);
+
+      // Create user and link license
+      const user = await db.user.create({
+        data: {
+          email: params.email.toLowerCase(),
+          passwordHash,
+          name: params.name,
+          license: {
+            connect: { id: license.id }
+          }
+        },
+        include: { license: true }
+      });
+
+      // Update license activation timestamp
+      await db.license.update({
+        where: { id: license.id },
+        data: { activatedAt: new Date() }
+      });
+
+      logger.info('user_created', {
+        user_id: user.id,
+        email: user.email,
+        license_type: license.type,
+        message: `User ${user.email} created with ${license.type} license`
+      });
+
+      return {
+        content: [{
+          type: "text",
+          text: JSON.stringify({
+            success: true,
+            user: {
+              id: user.id,
+              email: user.email,
+              name: user.name,
+              createdAt: user.createdAt
+            },
+            license: {
+              type: user.license?.type,
+              maxProjects: user.license?.maxProjects,
+              expiresAt: user.license?.expiresAt
+            }
+          }, null, 2)
+        }]
+      };
+    } catch (error) {
+      logger.error('error', { message: `Failed to create user: ${error}` });
+      return {
+        content: [{ type: "text", text: JSON.stringify({ success: false, error: String(error) }) }],
+        isError: true
+      };
+    }
+  }
+);
+
+server.tool(
+  "state_validate_login",
+  "Validate user credentials and check license status. Returns user info and license details if valid.",
+  ValidateLoginSchema.shape,
+  async (params) => {
+    try {
+      const db = getDb();
+
+      // Find user by email
+      const user = await db.user.findUnique({
+        where: { email: params.email.toLowerCase() },
+        include: { license: true }
+      });
+
+      if (!user) {
+        return {
+          content: [{ type: "text", text: JSON.stringify({ success: false, error: "Invalid email or password" }) }],
+          isError: true
+        };
+      }
+
+      // Verify password
+      const isValidPassword = await bcrypt.compare(params.password, user.passwordHash);
+      if (!isValidPassword) {
+        return {
+          content: [{ type: "text", text: JSON.stringify({ success: false, error: "Invalid email or password" }) }],
+          isError: true
+        };
+      }
+
+      // Check license status
+      if (!user.license) {
+        return {
+          content: [{ type: "text", text: JSON.stringify({ success: false, error: "No license associated with account" }) }],
+          isError: true
+        };
+      }
+
+      if (!user.license.isActive) {
+        return {
+          content: [{ type: "text", text: JSON.stringify({ success: false, error: "License is not active" }) }],
+          isError: true
+        };
+      }
+
+      if (user.license.expiresAt && new Date(user.license.expiresAt) < new Date()) {
+        return {
+          content: [{ type: "text", text: JSON.stringify({ success: false, error: "License has expired" }) }],
+          isError: true
+        };
+      }
+
+      logger.info('user_login', {
+        user_id: user.id,
+        email: user.email,
+        license_type: user.license.type,
+        message: `User ${user.email} logged in`
+      });
+
+      return {
+        content: [{
+          type: "text",
+          text: JSON.stringify({
+            success: true,
+            user: {
+              id: user.id,
+              email: user.email,
+              name: user.name
+            },
+            license: {
+              key: user.license.key,
+              type: user.license.type,
+              maxProjects: user.license.maxProjects,
+              expiresAt: user.license.expiresAt,
+              isActive: user.license.isActive
+            }
+          }, null, 2)
+        }]
+      };
+    } catch (error) {
+      logger.error('error', { message: `Login validation failed: ${error}` });
+      return {
+        content: [{ type: "text", text: JSON.stringify({ success: false, error: String(error) }) }],
+        isError: true
+      };
+    }
+  }
+);
+
+server.tool(
+  "state_get_user",
+  "Get user by email or user ID",
+  GetUserSchema.shape,
+  async (params) => {
+    try {
+      const db = getDb();
+
+      if (!params.email && !params.userId) {
+        return {
+          content: [{ type: "text", text: JSON.stringify({ success: false, error: "Either email or userId is required" }) }],
+          isError: true
+        };
+      }
+
+      const user = await db.user.findUnique({
+        where: params.userId
+          ? { id: params.userId }
+          : { email: params.email?.toLowerCase() },
+        include: {
+          license: true,
+          projects: {
+            select: { id: true, name: true, status: true, currentPhaseType: true }
+          }
+        }
+      });
+
+      if (!user) {
+        return {
+          content: [{ type: "text", text: JSON.stringify({ success: false, error: "User not found" }) }],
+          isError: true
+        };
+      }
+
+      return {
+        content: [{
+          type: "text",
+          text: JSON.stringify({
+            success: true,
+            user: {
+              id: user.id,
+              email: user.email,
+              name: user.name,
+              createdAt: user.createdAt
+            },
+            license: user.license ? {
+              type: user.license.type,
+              maxProjects: user.license.maxProjects,
+              expiresAt: user.license.expiresAt,
+              isActive: user.license.isActive
+            } : null,
+            projectCount: user.projects.length,
+            projects: user.projects
+          }, null, 2)
+        }]
+      };
+    } catch (error) {
+      logger.error('error', { message: `Failed to get user: ${error}` });
+      return {
+        content: [{ type: "text", text: JSON.stringify({ success: false, error: String(error) }) }],
+        isError: true
+      };
+    }
+  }
+);
+
+server.tool(
+  "state_check_project_limit",
+  "Check if user can create a new project based on their license limits",
+  CheckProjectLimitSchema.shape,
+  async (params) => {
+    try {
+      const db = getDb();
+
+      const user = await db.user.findUnique({
+        where: { id: params.userId },
+        include: {
+          license: true,
+          projects: { select: { id: true } }
+        }
+      });
+
+      if (!user) {
+        return {
+          content: [{ type: "text", text: JSON.stringify({ success: false, error: "User not found" }) }],
+          isError: true
+        };
+      }
+
+      if (!user.license) {
+        return {
+          content: [{
+            type: "text",
+            text: JSON.stringify({
+              success: true,
+              canCreate: false,
+              reason: "No license associated with account",
+              currentCount: user.projects.length,
+              maxAllowed: 0
+            }, null, 2)
+          }]
+        };
+      }
+
+      const currentCount = user.projects.length;
+      const maxAllowed = user.license.maxProjects;
+      const canCreate = currentCount < maxAllowed;
+
+      return {
+        content: [{
+          type: "text",
+          text: JSON.stringify({
+            success: true,
+            canCreate,
+            currentCount,
+            maxAllowed,
+            remaining: Math.max(0, maxAllowed - currentCount),
+            licenseType: user.license.type,
+            reason: canCreate ? null : `License limit reached (${currentCount}/${maxAllowed} projects)`
+          }, null, 2)
+        }]
+      };
+    } catch (error) {
+      logger.error('error', { message: `Failed to check project limit: ${error}` });
+      return {
+        content: [{ type: "text", text: JSON.stringify({ success: false, error: String(error) }) }],
+        isError: true
+      };
+    }
+  }
+);
+
+server.tool(
+  "state_create_license",
+  "Create a new license key (admin operation)",
+  CreateLicenseSchema.shape,
+  async (params) => {
+    try {
+      const db = getDb();
+
+      // Check if key already exists
+      const existing = await db.license.findUnique({
+        where: { key: params.key }
+      });
+
+      if (existing) {
+        return {
+          content: [{ type: "text", text: JSON.stringify({ success: false, error: "License key already exists" }) }],
+          isError: true
+        };
+      }
+
+      const license = await db.license.create({
+        data: {
+          key: params.key,
+          type: params.type,
+          maxProjects: params.maxProjects,
+          expiresAt: params.expiresAt ? new Date(params.expiresAt) : null
+        }
+      });
+
+      logger.info('license_created', {
+        license_id: license.id,
+        license_key: license.key,
+        license_type: license.type,
+        message: `License ${license.key} created`
+      });
+
+      return {
+        content: [{
+          type: "text",
+          text: JSON.stringify({
+            success: true,
+            license: {
+              id: license.id,
+              key: license.key,
+              type: license.type,
+              maxProjects: license.maxProjects,
+              expiresAt: license.expiresAt,
+              isActive: license.isActive
+            }
+          }, null, 2)
+        }]
+      };
+    } catch (error) {
+      logger.error('error', { message: `Failed to create license: ${error}` });
+      return {
+        content: [{ type: "text", text: JSON.stringify({ success: false, error: String(error) }) }],
+        isError: true
+      };
+    }
+  }
+);
+
+server.tool(
+  "state_get_license",
+  "Get license by key or user ID",
+  GetLicenseSchema.shape,
+  async (params) => {
+    try {
+      const db = getDb();
+
+      if (!params.key && !params.userId) {
+        return {
+          content: [{ type: "text", text: JSON.stringify({ success: false, error: "Either key or userId is required" }) }],
+          isError: true
+        };
+      }
+
+      let license;
+      if (params.key) {
+        license = await db.license.findUnique({
+          where: { key: params.key },
+          include: { user: { select: { id: true, email: true, name: true } } }
+        });
+      } else {
+        license = await db.license.findUnique({
+          where: { userId: params.userId },
+          include: { user: { select: { id: true, email: true, name: true } } }
+        });
+      }
+
+      if (!license) {
+        return {
+          content: [{ type: "text", text: JSON.stringify({ success: false, error: "License not found" }) }],
+          isError: true
+        };
+      }
+
+      return {
+        content: [{
+          type: "text",
+          text: JSON.stringify({
+            success: true,
+            license: {
+              id: license.id,
+              key: license.key,
+              type: license.type,
+              maxProjects: license.maxProjects,
+              expiresAt: license.expiresAt,
+              isActive: license.isActive,
+              activatedAt: license.activatedAt,
+              user: license.user
+            }
+          }, null, 2)
+        }]
+      };
+    } catch (error) {
+      logger.error('error', { message: `Failed to get license: ${error}` });
+      return {
+        content: [{ type: "text", text: JSON.stringify({ success: false, error: String(error) }) }],
+        isError: true
+      };
+    }
+  }
+);
+
+// ============================================================================
+// DECISIONS TOOLS
+// ============================================================================
+
+server.tool(
+  "state_get_decisions",
+  "Get architecture decisions for a project",
+  GetDecisionsSchema.shape,
+  async (params) => {
+    try {
+      const db = getDb();
+
+      const where: { projectId: string; status?: string } = { projectId: params.projectId };
+      if (params.status) {
+        where.status = params.status;
+      }
+
+      const decisions = await db.architectureDecision.findMany({
+        where,
+        orderBy: { proposedAt: "desc" }
+      });
+
+      return {
+        content: [{
+          type: "text",
+          text: JSON.stringify({
+            success: true,
+            decisions: decisions.map(d => ({
+              id: d.id,
+              adrNumber: d.adrNumber,
+              title: d.title,
+              category: d.category,
+              context: d.context,
+              decision: d.decision,
+              status: d.status,
+              options: d.options,
+              selectedOption: d.selectedOption,
+              consequences: d.consequences,
+              alternatives: d.alternatives,
+              claudeApproved: d.claudeApproved,
+              chatgptApproved: d.chatgptApproved,
+              geminiApproved: d.geminiApproved,
+              humanApproved: d.humanApproved,
+              votes: d.votes,
+              proposedAt: d.proposedAt,
+              decidedAt: d.decidedAt
+            })),
+            count: decisions.length
+          }, null, 2)
+        }]
+      };
+    } catch (error) {
+      logger.error('error', { message: `Failed to get decisions: ${error}` });
+      return {
+        content: [{ type: "text", text: JSON.stringify({ success: false, error: String(error) }) }],
+        isError: true
+      };
+    }
+  }
+);
+
+server.tool(
+  "state_get_iteration_history",
+  "Get iteration history with consensus status for a project",
+  GetIterationHistorySchema.shape,
+  async (params) => {
+    try {
+      const db = getDb();
+
+      const where: { phase: { projectId: string; type?: PhaseType } } = {
+        phase: { projectId: params.projectId }
+      };
+      if (params.phaseType) {
+        where.phase.type = params.phaseType as PhaseType;
+      }
+
+      const iterations = await db.iteration.findMany({
+        where,
+        include: {
+          phase: {
+            select: {
+              type: true,
+              status: true
+            }
+          }
+        },
+        orderBy: { createdAt: "desc" },
+        take: params.limit || 10
+      });
+
+      return {
+        content: [{
+          type: "text",
+          text: JSON.stringify({
+            success: true,
+            iterations: iterations.map(i => ({
+              id: i.id,
+              phaseType: i.phase.type,
+              phaseStatus: i.phase.status,
+              number: i.number,
+              claudeOutput: i.claudeOutput ? (i.claudeOutput.length > 200 ? i.claudeOutput.substring(0, 200) + '...' : i.claudeOutput) : null,
+              chatgptReview: i.chatgptReview ? (i.chatgptReview.length > 200 ? i.chatgptReview.substring(0, 200) + '...' : i.chatgptReview) : null,
+              geminiChallenge: i.geminiChallenge ? (i.geminiChallenge.length > 200 ? i.geminiChallenge.substring(0, 200) + '...' : i.geminiChallenge) : null,
+              consensusStatus: i.consensusStatus,
+              humanApproved: i.humanApproved,
+              humanFeedback: i.humanFeedback,
+              humanApprovedAt: i.humanApprovedAt,
+              humanApprovedBy: i.humanApprovedBy,
+              createdAt: i.createdAt
+            })),
+            count: iterations.length
+          }, null, 2)
+        }]
+      };
+    } catch (error) {
+      logger.error('error', { message: `Failed to get iteration history: ${error}` });
+      return {
+        content: [{ type: "text", text: JSON.stringify({ success: false, error: String(error) }) }],
+        isError: true
+      };
+    }
+  }
+);
+
+// ============================================================================
 // START SERVER
 // ============================================================================
 
@@ -2359,7 +3033,7 @@ async function main() {
   await server.connect(transport);
 
   console.error("Project State MCP Server started successfully");
-  console.error("Available tools: state_create_project, state_get_project, state_get_phase, state_start_phase, state_advance_phase, state_update_phase_max_iterations, state_create_iteration, state_record_review, state_record_consensus, state_record_human_approval, state_save_artifact, state_get_artifact, state_register_agent, state_get_agents, state_create_task, state_update_task, state_get_tasks, state_run_quality_gate, state_link_brownfield_analysis, state_get_brownfield_projects, state_create_sprint, state_get_sprint, state_get_sprints, state_start_sprint, state_complete_sprint, state_update_sprint, state_assign_task_to_sprint");
+  console.error("Available tools: state_create_project, state_get_project, state_get_phase, state_start_phase, state_advance_phase, state_update_phase_max_iterations, state_create_iteration, state_record_review, state_record_consensus, state_record_human_approval, state_save_artifact, state_get_artifact, state_register_agent, state_get_agents, state_create_task, state_update_task, state_get_tasks, state_run_quality_gate, state_link_brownfield_analysis, state_get_brownfield_projects, state_create_sprint, state_get_sprint, state_get_sprints, state_start_sprint, state_complete_sprint, state_update_sprint, state_assign_task_to_sprint, state_create_user, state_validate_login, state_get_user, state_check_project_limit, state_create_license, state_get_license, state_get_decisions, state_get_iteration_history");
 }
 
 // Handle shutdown
