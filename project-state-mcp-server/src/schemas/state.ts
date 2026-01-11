@@ -387,6 +387,12 @@ export const GetIterationHistorySchema = z.object({
   limit: z.number().int().min(1).max(50).default(10).describe("Maximum number of iterations to return")
 }).strict();
 
+export const CreateTasksFromArtifactSchema = z.object({
+  projectId: z.string().uuid().describe("Project UUID"),
+  sprintNumber: z.number().int().min(1).optional().describe("Optional sprint number to assign tasks to"),
+  maxTasks: z.number().int().min(1).max(500).default(100).describe("Maximum number of tasks to create")
+}).strict();
+
 // ============================================================================
 // EXPORT TYPES
 // ============================================================================
@@ -428,3 +434,6 @@ export type ValidateLoginInput = z.infer<typeof ValidateLoginSchema>;
 export type GetLicenseInput = z.infer<typeof GetLicenseSchema>;
 export type CheckProjectLimitInput = z.infer<typeof CheckProjectLimitSchema>;
 export type CreateLicenseInput = z.infer<typeof CreateLicenseSchema>;
+
+// Task creation from artifact
+export type CreateTasksFromArtifactInput = z.infer<typeof CreateTasksFromArtifactSchema>;

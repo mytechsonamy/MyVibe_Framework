@@ -43,7 +43,8 @@ import {
   CreateLicenseSchema,
   // Decision schemas
   GetDecisionsSchema,
-  GetIterationHistorySchema
+  GetIterationHistorySchema,
+  CreateTasksFromArtifactSchema
 } from "./schemas/state.js";
 import bcrypt from "bcryptjs";
 
@@ -646,7 +647,17 @@ server.tool(
         };
       }
 
-      // Hook 3: Load tasks when entering DEVELOPMENT
+      // Hook 3: Create tasks from TASK_LIST artifact when entering DEVELOPMENT
+      if (nextPhase === "DEVELOPMENT") {
+        transitionHooks.createTasksFromArtifact = {
+          required: true,
+          tool: "mcp__project-state__state_create_tasks_from_artifact",
+          params: { projectId: params.projectId, maxTasks: 100 },
+          description: "Parse TASK_LIST artifact and create tasks in database automatically"
+        };
+      }
+
+      // Hook 4: Load tasks when entering DEVELOPMENT
       if (nextPhase === "DEVELOPMENT") {
         transitionHooks.loadTasks = {
           required: true,
@@ -1623,6 +1634,259 @@ server.tool(
               qualityGates: t.qualityGates.map(g => ({ level: g.level, status: g.status }))
             })),
             count: tasks.length
+          }, null, 2)
+        }]
+      };
+    } catch (error) {
+      return { content: [{ type: "text", text: JSON.stringify({ success: false, error: String(error) }) }], isError: true };
+    }
+  }
+);
+
+// ============================================================================
+// TASK CREATION FROM ARTIFACT TOOLS
+// ============================================================================
+
+// Agent type mapping from task list format
+const AGENT_TYPE_MAP: Record<string, string> = {
+  'BACKEND_DOTNET': 'BACKEND_DOTNET',
+  'BACKEND_NODE': 'BACKEND_NODE',
+  'BACKEND_PYTHON': 'BACKEND_PYTHON',
+  'FRONTEND_REACT': 'FRONTEND_REACT',
+  'FRONTEND_MOBILE': 'FRONTEND_MOBILE',
+  'DATABASE': 'DATABASE',
+  'DEVOPS': 'DEVOPS',
+  'QA_UNIT': 'QA_UNIT',
+  'QA_INTEGRATION': 'QA_INTEGRATION',
+  'QA_E2E': 'QA_E2E',
+  'QA_PERFORMANCE': 'QA_PERFORMANCE',
+  'SECURITY': 'SECURITY',
+};
+
+interface ParsedTask {
+  id: string;
+  title: string;
+  agentType: string;
+  estimatedHours: number;
+  dependencies: string[];
+  sprint?: number;
+}
+
+function parseTaskListMarkdown(content: string): ParsedTask[] {
+  const tasks: ParsedTask[] = [];
+  const lines = content.split('\n');
+
+  let currentSprint = 1;
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trim();
+
+    // Detect sprint headers
+    const sprintMatch = line.match(/^## Sprint (\d+)/);
+    if (sprintMatch) {
+      currentSprint = parseInt(sprintMatch[1], 10);
+      continue;
+    }
+
+    // Parse table rows: | ID | Task | Agent | Est (hrs) | Dependencies |
+    if (line.startsWith('| T') || line.startsWith('| TI')) {
+      const parts = line.split('|').map(p => p.trim()).filter(p => p);
+      if (parts.length >= 4) {
+        const id = parts[0];
+        const title = parts[1];
+        const agentRaw = parts[2];
+        const estHoursRaw = parts[3];
+        const depsRaw = parts[4] || '-';
+
+        // Parse agent type
+        const agentType = AGENT_TYPE_MAP[agentRaw] || 'BACKEND_DOTNET';
+
+        // Parse hours (handle values like "6" or "~4")
+        const estHours = parseFloat(estHoursRaw.replace(/[^0-9.]/g, '')) || 4;
+
+        // Parse dependencies
+        const deps: string[] = [];
+        if (depsRaw !== '-' && depsRaw !== '') {
+          const depMatches = depsRaw.match(/T\d+\.\d+\.\d+/g);
+          if (depMatches) {
+            deps.push(...depMatches);
+          }
+        }
+
+        tasks.push({
+          id,
+          title: `${id}: ${title}`,
+          agentType,
+          estimatedHours: Math.min(estHours, 8), // Cap at 8 hours
+          dependencies: deps,
+          sprint: currentSprint,
+        });
+      }
+    }
+  }
+
+  return tasks;
+}
+
+server.tool(
+  "state_create_tasks_from_artifact",
+  "Parse TASK_LIST artifact and create tasks in database. Call this when advancing from PLANNING to DEVELOPMENT phase.",
+  CreateTasksFromArtifactSchema.shape,
+  async (params) => {
+    try {
+      const db = getDb();
+
+      // Get project
+      const project = await db.project.findUnique({
+        where: { id: params.projectId },
+        include: { phases: true }
+      });
+
+      if (!project) {
+        return { content: [{ type: "text", text: JSON.stringify({ success: false, error: "Project not found" }) }], isError: true };
+      }
+
+      // Get TASK_LIST artifact
+      const artifact = await db.artifact.findFirst({
+        where: {
+          projectId: params.projectId,
+          type: 'TASK_LIST',
+        },
+        orderBy: { version: 'desc' },
+      });
+
+      if (!artifact) {
+        return { content: [{ type: "text", text: JSON.stringify({ success: false, error: "No TASK_LIST artifact found. Complete PLANNING phase first." }) }], isError: true };
+      }
+
+      // Get DEVELOPMENT phase
+      const devPhase = project.phases.find(p => p.type === 'DEVELOPMENT');
+      if (!devPhase) {
+        return { content: [{ type: "text", text: JSON.stringify({ success: false, error: "DEVELOPMENT phase not found" }) }], isError: true };
+      }
+
+      // Parse tasks from artifact content
+      const parsedTasks = parseTaskListMarkdown(artifact.content);
+
+      if (parsedTasks.length === 0) {
+        return { content: [{ type: "text", text: JSON.stringify({ success: false, error: "No tasks found in TASK_LIST artifact" }) }], isError: true };
+      }
+
+      // Limit number of tasks
+      const tasksToCreate = parsedTasks.slice(0, params.maxTasks || 100);
+
+      // Check for existing tasks to avoid duplicates
+      const existingTasks = await db.task.findMany({
+        where: { phaseId: devPhase.id },
+        select: { title: true },
+      });
+      const existingTitles = new Set(existingTasks.map(t => t.title));
+
+      // Filter out tasks that already exist
+      const newTasks = tasksToCreate.filter(t => !existingTitles.has(t.title));
+
+      if (newTasks.length === 0) {
+        return {
+          content: [{
+            type: "text",
+            text: JSON.stringify({
+              success: true,
+              message: "All tasks already exist in database",
+              existingCount: existingTasks.length,
+              parsedCount: parsedTasks.length,
+            }, null, 2)
+          }]
+        };
+      }
+
+      // Get or create agents
+      const agentMap = new Map<string, string>();
+      const uniqueAgentTypes = [...new Set(newTasks.map(t => t.agentType))];
+
+      for (const agentType of uniqueAgentTypes) {
+        // Check if agent exists
+        let agent = await db.agent.findFirst({
+          where: {
+            projectId: params.projectId,
+            agentType: agentType as any,
+          },
+        });
+
+        // Create if not exists
+        if (!agent) {
+          agent = await db.agent.create({
+            data: {
+              projectId: params.projectId,
+              agentType: agentType as any,
+              name: agentType.replace('_', ' '),
+              isActive: true,
+              techStack: [],
+              responsibilities: [],
+              systemPrompt: `You are a ${agentType.replace('_', ' ')} agent.`,
+              qualityGates: [],
+              collaborators: [],
+            },
+          });
+        }
+
+        agentMap.set(agentType, agent.id);
+      }
+
+      // Create tasks in batch
+      const createdTasks: { id: string; title: string; agentType: string; sprint: number }[] = [];
+      const taskIdMap = new Map<string, string>(); // Map old IDs to new UUIDs
+
+      for (const task of newTasks) {
+        const agentId = agentMap.get(task.agentType);
+
+        const created = await db.task.create({
+          data: {
+            phaseId: devPhase.id,
+            title: task.title,
+            description: `Task from TASK_LIST artifact. Sprint ${task.sprint || 1}.`,
+            status: 'PENDING',
+            estimatedHours: task.estimatedHours,
+            dependencies: task.dependencies,
+            agentId: agentId,
+          },
+        });
+
+        taskIdMap.set(task.id, created.id);
+        createdTasks.push({
+          id: created.id,
+          title: created.title,
+          agentType: task.agentType,
+          sprint: task.sprint || 1,
+        });
+      }
+
+      // Log the creation
+      logger.info('task_created', {
+        project_id: params.projectId,
+        project_name: project.name,
+        phase: 'DEVELOPMENT',
+        batch_size: createdTasks.length,
+        source: 'TASK_LIST artifact',
+        message: `Created ${createdTasks.length} tasks from TASK_LIST artifact`
+      });
+
+      return {
+        content: [{
+          type: "text",
+          text: JSON.stringify({
+            success: true,
+            message: `Created ${createdTasks.length} tasks from TASK_LIST artifact`,
+            totalParsed: parsedTasks.length,
+            totalCreated: createdTasks.length,
+            skippedDuplicates: tasksToCreate.length - newTasks.length,
+            existingTasks: existingTasks.length,
+            tasksByAgent: Object.fromEntries(
+              uniqueAgentTypes.map(at => [
+                at,
+                createdTasks.filter(t => t.agentType === at).length
+              ])
+            ),
+            tasks: createdTasks.slice(0, 20), // First 20 for preview
           }, null, 2)
         }]
       };
