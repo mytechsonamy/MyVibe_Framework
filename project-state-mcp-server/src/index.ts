@@ -1078,6 +1078,9 @@ server.tool(
           }
         },
         data: {
+          claudeApproved: params.claudeApproved,
+          chatgptApproved: params.chatgptApproved,
+          geminiApproved: params.geminiApproved,
           consensusStatus: status,
           consensusNotes: params.notes || `Claude: ${params.claudeApproved}, ChatGPT: ${params.chatgptApproved}, Gemini: ${params.geminiApproved}`
         }

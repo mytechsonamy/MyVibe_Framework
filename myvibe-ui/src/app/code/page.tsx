@@ -1,12 +1,17 @@
 'use client';
 
+import { Suspense, useState, useEffect } from 'react';
+import { useSearchParams } from 'next/navigation';
+import Link from 'next/link';
 import { AppLayout } from '@/components/layout';
-import { Card, CardContent } from '@/components/ui/card';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
 import {
   ChevronRight,
   ChevronDown,
+  ChevronLeft,
   File,
   Folder,
   FolderOpen,
@@ -15,60 +20,49 @@ import {
   RefreshCw,
   AlertTriangle,
   Sparkles,
-  GitPullRequest,
+  Code,
+  FileCode,
+  CheckCircle2,
+  Clock,
 } from 'lucide-react';
-import { useState } from 'react';
 
-interface FileNode {
+interface FileEntry {
   name: string;
-  type: 'file' | 'folder';
-  additions?: number;
-  deletions?: number;
-  children?: FileNode[];
-  expanded?: boolean;
+  path: string;
+  type: 'file' | 'directory';
+  children?: FileEntry[];
 }
 
-const fileTree: FileNode[] = [
-  {
-    name: 'src',
-    type: 'folder',
-    expanded: true,
-    children: [
-      {
-        name: 'components',
-        type: 'folder',
-        expanded: true,
-        children: [
-          { name: 'UserProfile.tsx', type: 'file', additions: 23, deletions: 8 },
-          { name: 'Dashboard.tsx', type: 'file', additions: 45, deletions: 12 },
-        ],
-      },
-      {
-        name: 'services',
-        type: 'folder',
-        expanded: true,
-        children: [
-          { name: 'api.ts', type: 'file', additions: 67, deletions: 34 },
-        ],
-      },
-      {
-        name: 'utils',
-        type: 'folder',
-        expanded: true,
-        children: [
-          { name: 'formatters.ts', type: 'file', additions: 12, deletions: 3 },
-        ],
-      },
-    ],
-  },
-];
+interface Task {
+  id: string;
+  title: string;
+  status: string;
+  output?: string;
+  description?: string;
+}
 
-function FileTreeNode({ node, depth = 0 }: { node: FileNode; depth?: number }) {
-  const [expanded, setExpanded] = useState(node.expanded ?? false);
+interface TaskExecution {
+  taskId: string;
+  taskTitle: string;
+  output: string;
+  chatgptReview?: string;
+  geminiChallenge?: string;
+  consensus: boolean;
+}
 
+function FileTreeNode({
+  entry,
+  depth = 0,
+  onSelect
+}: {
+  entry: FileEntry;
+  depth?: number;
+  onSelect?: (path: string) => void;
+}) {
+  const [expanded, setExpanded] = useState(depth < 2);
   const paddingLeft = depth * 16;
 
-  if (node.type === 'folder') {
+  if (entry.type === 'directory') {
     return (
       <div>
         <button
@@ -86,177 +80,341 @@ function FileTreeNode({ node, depth = 0 }: { node: FileNode; depth?: number }) {
           ) : (
             <Folder className="w-4 h-4 text-yellow-500" />
           )}
-          <span className="text-sm text-gray-700">{node.name}</span>
+          <span className="text-sm text-gray-700">{entry.name}</span>
         </button>
-        {expanded && node.children?.map((child, i) => (
-          <FileTreeNode key={i} node={child} depth={depth + 1} />
+        {expanded && entry.children?.map((child, i) => (
+          <FileTreeNode key={i} entry={child} depth={depth + 1} onSelect={onSelect} />
         ))}
       </div>
     );
   }
 
+  const getFileIcon = (name: string) => {
+    if (name.endsWith('.ts') || name.endsWith('.tsx')) return 'text-blue-500';
+    if (name.endsWith('.js') || name.endsWith('.jsx')) return 'text-yellow-500';
+    if (name.endsWith('.json')) return 'text-green-500';
+    if (name.endsWith('.md')) return 'text-gray-500';
+    if (name.endsWith('.css') || name.endsWith('.scss')) return 'text-pink-500';
+    return 'text-gray-400';
+  };
+
   return (
-    <div
-      className="flex items-center justify-between py-1.5 px-2 hover:bg-gray-50 rounded"
+    <button
+      onClick={() => onSelect?.(entry.path)}
+      className="w-full flex items-center gap-2 py-1.5 px-2 hover:bg-blue-50 rounded text-left"
       style={{ paddingLeft: paddingLeft + 24 }}
     >
-      <div className="flex items-center gap-2">
-        <File className="w-4 h-4 text-gray-400" />
-        <span className="text-sm text-gray-700">{node.name}</span>
-      </div>
-      <div className="flex items-center gap-2 text-xs">
-        <span className="text-green-600">+{node.additions}</span>
-        <span className="text-red-600">-{node.deletions}</span>
-      </div>
-    </div>
+      <FileCode className={`w-4 h-4 ${getFileIcon(entry.name)}`} />
+      <span className="text-sm text-gray-700">{entry.name}</span>
+    </button>
   );
 }
 
-function RightPanel() {
+function RightPanel({ completedTasks }: { completedTasks: Task[] }) {
   return (
     <div className="space-y-6">
-      {/* AI Explanation */}
       <div>
         <div className="flex items-center gap-2 mb-3">
           <Sparkles className="w-4 h-4 text-purple-500" />
-          <h3 className="font-semibold text-gray-900">AI Explanation</h3>
+          <h3 className="font-semibold text-gray-900">Completed Tasks</h3>
+        </div>
+        {completedTasks.length === 0 ? (
+          <Card className="bg-gray-50 border-gray-200">
+            <CardContent className="p-4 text-sm text-gray-500">
+              No completed tasks with code output yet.
+            </CardContent>
+          </Card>
+        ) : (
+          <div className="space-y-2">
+            {completedTasks.slice(0, 5).map((task) => (
+              <Card key={task.id} className="hover:bg-gray-50 cursor-pointer">
+                <CardContent className="p-3">
+                  <div className="flex items-center gap-2 mb-1">
+                    <CheckCircle2 className="w-4 h-4 text-green-500" />
+                    <span className="text-sm font-medium text-gray-900 truncate">
+                      {task.title}
+                    </span>
+                  </div>
+                  {task.output && (
+                    <p className="text-xs text-gray-500 line-clamp-2 mt-1">
+                      {task.output.substring(0, 100)}...
+                    </p>
+                  )}
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div>
+        <div className="flex items-center gap-2 mb-3">
+          <Clock className="w-4 h-4 text-blue-500" />
+          <h3 className="font-semibold text-gray-900">Quick Stats</h3>
         </div>
         <Card className="bg-blue-50 border-blue-100">
-          <CardContent className="p-4 text-sm text-blue-800">
-            <p>
-              This change improves error handling in the UserProfile component by adding proper
-              error state management and loading indicators. The modification ensures that API
-              failures are caught and displayed to users, preventing silent failures.
-            </p>
-            <p className="mt-3">
-              The loading state is now managed more precisely, starting as false and only
-              becoming true during the actual fetch operation, which improves the initial render
-              performance.
-            </p>
+          <CardContent className="p-4 text-sm">
+            <div className="space-y-2">
+              <div className="flex justify-between">
+                <span className="text-gray-600">Completed Tasks</span>
+                <span className="font-medium text-blue-700">{completedTasks.length}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-gray-600">With Code Output</span>
+                <span className="font-medium text-blue-700">
+                  {completedTasks.filter(t => t.output).length}
+                </span>
+              </div>
+            </div>
           </CardContent>
         </Card>
-      </div>
-
-      {/* Potential Side Effects */}
-      <div>
-        <div className="flex items-center gap-2 mb-3">
-          <AlertTriangle className="w-4 h-4 text-orange-500" />
-          <h3 className="font-semibold text-gray-900">Potential Side Effects</h3>
-        </div>
-        <div className="space-y-2">
-          <div className="flex items-start gap-2">
-            <span className="w-1.5 h-1.5 bg-orange-400 rounded-full mt-2" />
-            <span className="text-sm text-gray-700">May affect user authentication flow</span>
-          </div>
-          <div className="flex items-start gap-2">
-            <span className="w-1.5 h-1.5 bg-orange-400 rounded-full mt-2" />
-            <span className="text-sm text-gray-700">Error handling changes could impact downstream services</span>
-          </div>
-          <div className="flex items-start gap-2">
-            <span className="w-1.5 h-1.5 bg-orange-400 rounded-full mt-2" />
-            <span className="text-sm text-gray-700">Loading state modification affects UI responsiveness</span>
-          </div>
-        </div>
-      </div>
-
-      {/* Related Past Changes */}
-      <div>
-        <div className="flex items-center gap-2 mb-3">
-          <GitPullRequest className="w-4 h-4 text-blue-500" />
-          <h3 className="font-semibold text-gray-900">Related Past Changes</h3>
-        </div>
-        <div className="space-y-2">
-          <Card className="hover:bg-gray-50 cursor-pointer">
-            <CardContent className="p-3">
-              <div className="text-xs text-blue-600 font-mono">PR-1247</div>
-              <div className="text-sm font-medium text-gray-900">Refactor error handling in API service</div>
-              <div className="text-xs text-gray-500 mt-1">by Sarah Chen • 2 days ago</div>
-            </CardContent>
-          </Card>
-          <Card className="hover:bg-gray-50 cursor-pointer">
-            <CardContent className="p-3">
-              <div className="text-xs text-blue-600 font-mono">PR-1198</div>
-              <div className="text-sm font-medium text-gray-900">Update loading states across dashboard</div>
-              <div className="text-xs text-gray-500 mt-1">1 week ago</div>
-            </CardContent>
-          </Card>
-        </div>
       </div>
     </div>
   );
 }
 
-export default function CodeReviewPage() {
+function CodeContent() {
+  const searchParams = useSearchParams();
+  const projectId = searchParams.get('projectId');
+
+  const [files, setFiles] = useState<FileEntry[]>([]);
+  const [tasks, setTasks] = useState<Task[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [selectedFile, setSelectedFile] = useState<string | null>(null);
+  const [fileContent, setFileContent] = useState<string | null>(null);
+  const [selectedTask, setSelectedTask] = useState<Task | null>(null);
+
+  const fetchData = async () => {
+    if (!projectId) {
+      setLoading(false);
+      return;
+    }
+
+    try {
+      // Fetch workspace files
+      const filesRes = await fetch(`/api/workspace?projectId=${projectId}&action=list`);
+      if (filesRes.ok) {
+        const filesData = await filesRes.json();
+        setFiles(filesData.files || []);
+      }
+
+      // Fetch completed tasks
+      const tasksRes = await fetch(`/api/sdlc?projectId=${projectId}&action=tasks`);
+      if (tasksRes.ok) {
+        const tasksData = await tasksRes.json();
+        const completedTasks = (tasksData.tasks || []).filter(
+          (t: Task) => t.status === 'COMPLETED'
+        );
+        setTasks(completedTasks);
+      }
+    } catch (err) {
+      console.error('Error fetching data:', err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchData();
+  }, [projectId]);
+
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    await fetchData();
+    setRefreshing(false);
+  };
+
+  const handleFileSelect = async (path: string) => {
+    setSelectedFile(path);
+    setSelectedTask(null);
+    try {
+      const res = await fetch(`/api/workspace?projectId=${projectId}&action=read&path=${encodeURIComponent(path)}`);
+      if (res.ok) {
+        const data = await res.json();
+        setFileContent(data.content || '');
+      } else {
+        setFileContent('// Unable to read file');
+      }
+    } catch (err) {
+      setFileContent('// Error reading file');
+    }
+  };
+
+  const handleTaskSelect = (task: Task) => {
+    setSelectedTask(task);
+    setSelectedFile(null);
+    setFileContent(null);
+  };
+
+  const completedTasks = tasks.filter(t => t.status === 'COMPLETED');
+
   return (
     <AppLayout
-      title="Code & Change Review"
-      subtitle="Understand what will change before it changes"
-      rightPanel={<RightPanel />}
+      title="Code & Artifacts"
+      subtitle="View project workspace and task outputs"
+      rightPanel={<RightPanel completedTasks={completedTasks} />}
     >
       <div className="space-y-6">
-        {/* Change Summary */}
-        <Card>
-          <CardContent className="p-4">
-            <h3 className="font-semibold text-gray-900 mb-4">Change Summary</h3>
-            <div className="border rounded-lg p-3 bg-gray-50">
-              {fileTree.map((node, i) => (
-                <FileTreeNode key={i} node={node} />
-              ))}
-            </div>
-            <div className="flex items-center gap-4 mt-4 text-sm">
-              <span className="text-gray-500">4 files changed</span>
-              <span className="text-green-600">147 additions</span>
-              <span className="text-red-600">57 deletions</span>
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* Risk & Test Impact */}
-        <div className="grid grid-cols-2 gap-4">
-          <Card>
-            <CardContent className="p-4">
-              <h4 className="font-medium text-gray-900 mb-3">Risk Indicators</h4>
-              <div className="flex items-center gap-2">
-                <Badge className="bg-green-100 text-green-700">
-                  <Check className="w-3 h-3 mr-1" />
-                  Low Risk
-                </Badge>
-                <span className="text-sm text-gray-500">3 checks passed</span>
-              </div>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent className="p-4">
-              <h4 className="font-medium text-gray-900 mb-3">Test Impact Estimate</h4>
-              <div className="text-sm text-gray-600">
-                <span className="font-medium">12 unit tests</span> and{' '}
-                <span className="font-medium">3 integration tests</span> affected
-              </div>
-            </CardContent>
-          </Card>
+        <div className="flex items-center justify-between">
+          <Link href={`/dashboard?projectId=${projectId}`}>
+            <Button variant="ghost" size="sm" className="gap-2">
+              <ChevronLeft className="w-4 h-4" />
+              Back to Dashboard
+            </Button>
+          </Link>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleRefresh}
+            disabled={refreshing || !projectId}
+          >
+            <RefreshCw className={`w-4 h-4 mr-2 ${refreshing ? 'animate-spin' : ''}`} />
+            Refresh
+          </Button>
         </div>
 
-        {/* Actions */}
-        <div className="flex items-center justify-between pt-4 border-t">
-          <div className="text-sm text-gray-500">
-            Review ID: <span className="font-mono text-gray-700">CR-2847</span>
+        {loading ? (
+          <div className="space-y-4">
+            <Skeleton className="h-64 w-full" />
+            <Skeleton className="h-32 w-full" />
           </div>
-          <div className="flex items-center gap-3">
-            <Button variant="outline" className="gap-2">
-              <RefreshCw className="w-4 h-4" />
-              Request Refinement
-            </Button>
-            <Button variant="destructive" className="gap-2">
-              <X className="w-4 h-4" />
-              Block
-            </Button>
-            <Button className="gap-2 bg-green-600 hover:bg-green-700">
-              <Check className="w-4 h-4" />
-              Approve Change
-            </Button>
+        ) : !projectId ? (
+          <Card className="border-orange-200 bg-orange-50">
+            <CardContent className="p-6 text-center">
+              <AlertTriangle className="w-12 h-12 text-orange-500 mx-auto mb-4" />
+              <h3 className="font-semibold text-gray-900 mb-2">No Project Selected</h3>
+              <p className="text-gray-600">Please select a project to view code and artifacts.</p>
+              <Link href="/projects">
+                <Button className="mt-4">Go to Projects</Button>
+              </Link>
+            </CardContent>
+          </Card>
+        ) : (
+          <div className="grid grid-cols-3 gap-6">
+            {/* Left: File Tree & Tasks */}
+            <div className="space-y-4">
+              {/* Workspace Files */}
+              <Card>
+                <CardHeader className="pb-3">
+                  <CardTitle className="text-sm flex items-center gap-2">
+                    <Folder className="w-4 h-4 text-yellow-500" />
+                    Workspace Files
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="p-2 max-h-64 overflow-y-auto">
+                  {files.length === 0 ? (
+                    <p className="text-sm text-gray-500 p-2">No workspace files yet.</p>
+                  ) : (
+                    files.map((entry, i) => (
+                      <FileTreeNode key={i} entry={entry} onSelect={handleFileSelect} />
+                    ))
+                  )}
+                </CardContent>
+              </Card>
+
+              {/* Completed Tasks */}
+              <Card>
+                <CardHeader className="pb-3">
+                  <CardTitle className="text-sm flex items-center gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-green-500" />
+                    Task Outputs ({completedTasks.length})
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="p-2 max-h-64 overflow-y-auto">
+                  {completedTasks.length === 0 ? (
+                    <p className="text-sm text-gray-500 p-2">No completed tasks.</p>
+                  ) : (
+                    <div className="space-y-1">
+                      {completedTasks.map((task) => (
+                        <button
+                          key={task.id}
+                          onClick={() => handleTaskSelect(task)}
+                          className={`w-full text-left p-2 rounded text-sm hover:bg-blue-50 ${
+                            selectedTask?.id === task.id ? 'bg-blue-100' : ''
+                          }`}
+                        >
+                          <div className="flex items-center gap-2">
+                            <Code className="w-4 h-4 text-blue-500" />
+                            <span className="truncate">{task.title}</span>
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+            </div>
+
+            {/* Right: Content Viewer */}
+            <div className="col-span-2">
+              <Card className="h-full">
+                <CardHeader className="pb-3">
+                  <CardTitle className="text-sm flex items-center gap-2">
+                    <FileCode className="w-4 h-4 text-blue-500" />
+                    {selectedFile || selectedTask?.title || 'Select a file or task'}
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  {selectedFile && fileContent !== null ? (
+                    <pre className="bg-gray-900 text-gray-100 p-4 rounded-lg text-xs overflow-auto max-h-96 font-mono">
+                      {fileContent || '// Empty file'}
+                    </pre>
+                  ) : selectedTask ? (
+                    <div className="space-y-4">
+                      <div>
+                        <h4 className="text-sm font-medium text-gray-700 mb-2">Task Description</h4>
+                        <p className="text-sm text-gray-600">{selectedTask.description || 'No description'}</p>
+                      </div>
+                      {selectedTask.output && (
+                        <div>
+                          <h4 className="text-sm font-medium text-gray-700 mb-2">Generated Code</h4>
+                          <pre className="bg-gray-900 text-gray-100 p-4 rounded-lg text-xs overflow-auto max-h-64 font-mono">
+                            {selectedTask.output}
+                          </pre>
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="flex items-center justify-center h-48 text-gray-400">
+                      <div className="text-center">
+                        <FileCode className="w-12 h-12 mx-auto mb-2 opacity-50" />
+                        <p>Select a file or task to view content</p>
+                      </div>
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+            </div>
           </div>
+        )}
+      </div>
+    </AppLayout>
+  );
+}
+
+function CodeSkeleton() {
+  return (
+    <AppLayout
+      title="Code & Artifacts"
+      subtitle="View project workspace and task outputs"
+      rightPanel={<div className="space-y-4"><Skeleton className="h-48" /></div>}
+    >
+      <div className="space-y-6">
+        <Skeleton className="h-8 w-32" />
+        <div className="grid grid-cols-3 gap-6">
+          <Skeleton className="h-64" />
+          <Skeleton className="h-64 col-span-2" />
         </div>
       </div>
     </AppLayout>
+  );
+}
+
+export default function CodePage() {
+  return (
+    <Suspense fallback={<CodeSkeleton />}>
+      <CodeContent />
+    </Suspense>
   );
 }

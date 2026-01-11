@@ -586,9 +586,9 @@ server.tool(
           ]
         },
 
-        // Development phase specific
+        // Development phase - check for pending tasks
         "DEVELOPMENT_TASKS": {
-          condition: "phaseState.type === 'DEVELOPMENT'",
+          condition: "phaseState.type === 'DEVELOPMENT' && phaseState.tasks.pending > 0",
           action: "EXECUTE_DEVELOPMENT",
           steps: [
             {
@@ -623,6 +623,28 @@ server.tool(
             }
           ],
           note: "For each task: 1) Get agent context, 2) Apply agent's system prompt, 3) Implement code, 4) Run quality gates"
+        },
+
+        // Development phase complete - all tasks done, advance to TESTING
+        "DEVELOPMENT_COMPLETE": {
+          condition: "phaseState.type === 'DEVELOPMENT' && phaseState.tasks.pending === 0 && phaseState.tasks.completed > 0",
+          action: "ADVANCE_TO_TESTING",
+          steps: [
+            {
+              step: 1,
+              description: "All development tasks completed. Advancing to TESTING phase.",
+              tool: "mcp__project-state__state_advance_phase",
+              params: { projectId, force: true },
+              note: "Development complete - moving to TESTING"
+            },
+            {
+              step: 2,
+              tool: "mcp__project-state__state_start_phase",
+              params: { projectId, phaseType: "TESTING" },
+              description: "Start TESTING phase"
+            }
+          ],
+          message: "All 10 development tasks completed. Advancing to TESTING phase for quality gate validation."
         }
       },
 

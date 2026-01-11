@@ -274,6 +274,11 @@ model Iteration {
   chatgptReview   String? @db.Text
   geminiChallenge String? @db.Text
   
+  // AI Individual Approvals
+  claudeApproved   Boolean?
+  chatgptApproved  Boolean?
+  geminiApproved   Boolean?
+
   // Consensus
   consensusStatus ConsensusStatus @default(PENDING)
   consensusNotes  String?         @db.Text
