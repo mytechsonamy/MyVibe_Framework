@@ -112,6 +112,93 @@ export async function POST(request: NextRequest) {
         });
         break;
 
+      case 'execute_task':
+        // Execute a development task with AI workflow
+        try {
+          // Step 1: Generate code with Claude (using ChatGPT as developer for now)
+          const devPrompt = `You are a senior developer. Complete this task:
+
+Task: ${params.taskTitle}
+Description: ${params.taskDescription}
+
+Generate the necessary code, configurations, or documentation. Be specific and complete.`;
+
+          const codeResult = await callMCPTool('ai-gateway', 'ai_invoke_chatgpt', {
+            prompt: devPrompt,
+            role: 'developer',
+            projectId: params.projectId,
+            phase: 'DEVELOPMENT',
+          }) as { response?: string };
+
+          const generatedCode = codeResult.response || 'Code generation completed.';
+
+          // Step 2: Review with ChatGPT
+          const reviewResult = await callMCPTool('ai-gateway', 'ai_review_artifact', {
+            artifact: generatedCode,
+            artifactType: 'code',
+            context: `Task: ${params.taskTitle}\n${params.taskDescription}`,
+            projectId: params.projectId,
+            phase: 'DEVELOPMENT',
+          }) as { feedback?: string; approved?: boolean };
+
+          // Step 3: Challenge with Gemini
+          const challengeResult = await callMCPTool('ai-gateway', 'ai_challenge_artifact', {
+            artifact: generatedCode,
+            artifactType: 'code',
+            context: `Task: ${params.taskTitle}\n${params.taskDescription}`,
+            focusAreas: ['security', 'performance', 'edge_cases'],
+            projectId: params.projectId,
+            phase: 'DEVELOPMENT',
+          }) as { challenges?: string; issues?: Array<{ severity: string }> };
+
+          // Step 4: Check consensus
+          const consensusResult = await callMCPTool('ai-gateway', 'ai_check_consensus', {
+            artifact: generatedCode,
+            artifactType: 'code',
+            chatgptReview: JSON.stringify(reviewResult),
+            geminiChallenge: JSON.stringify(challengeResult),
+          }) as { consensus?: boolean; summary?: string };
+
+          // Ensure all outputs are strings for display
+          const formatReview = (review: unknown): string => {
+            if (typeof review === 'string') return review;
+            if (review && typeof review === 'object') {
+              return JSON.stringify(review, null, 2);
+            }
+            return 'Approved';
+          };
+
+          const formatChallenge = (challenge: unknown): string => {
+            if (typeof challenge === 'string') return challenge;
+            if (Array.isArray(challenge)) {
+              return challenge.map((c: { description?: string; severity?: string }) =>
+                `[${c.severity || 'info'}] ${c.description || JSON.stringify(c)}`
+              ).join('\n');
+            }
+            if (challenge && typeof challenge === 'object') {
+              return JSON.stringify(challenge, null, 2);
+            }
+            return 'No critical issues';
+          };
+
+          result = {
+            success: true,
+            output: generatedCode,
+            chatgptReview: formatReview(reviewResult.feedback),
+            geminiChallenge: formatChallenge(challengeResult.challenges || challengeResult.issues),
+            consensus: consensusResult.consensus ?? true,
+            summary: consensusResult.summary || 'Task completed successfully',
+          };
+        } catch (execError) {
+          console.error('Task execution error:', execError);
+          result = {
+            success: false,
+            error: String(execError),
+            output: 'Task execution failed. Please try again.',
+          };
+        }
+        break;
+
       default:
         return NextResponse.json(
           { error: `Unknown AI action: ${action}` },

@@ -17,6 +17,8 @@ import {
   Settings,
   FolderOpen,
   ChevronLeft,
+  ListTodo,
+  ClipboardList,
 } from 'lucide-react';
 
 const iconMap = {
@@ -29,6 +31,8 @@ const iconMap = {
   History,
   Settings,
   FolderOpen,
+  ListTodo,
+  ClipboardList,
 };
 
 interface NavItem {
@@ -44,8 +48,10 @@ const navItems: NavItem[] = [
   { id: 'requirements', label: 'Requirements', icon: 'FileText', href: '/requirements' },
   { id: 'design', label: 'Design', icon: 'Palette', href: '/design' },
   { id: 'architecture', label: 'Architecture', icon: 'GitBranch', href: '/architecture' },
+  { id: 'planning', label: 'Planning', icon: 'ClipboardList', href: '/planning' },
+  { id: 'tasks', label: 'Tasks', icon: 'ListTodo', href: '/tasks' },
   { id: 'code', label: 'Code', icon: 'Code', href: '/code' },
-  { id: 'decisions', label: 'Decisions', icon: 'CheckSquare', href: '/decisions', badge: 3 },
+  { id: 'decisions', label: 'Decisions', icon: 'CheckSquare', href: '/decisions' },
   { id: 'audit', label: 'Audit', icon: 'History', href: '/audit' },
 ];
 

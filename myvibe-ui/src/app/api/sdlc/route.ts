@@ -125,6 +125,18 @@ export async function GET(request: NextRequest) {
         });
       }
 
+      case 'tasks': {
+        // Get full task list
+        try {
+          const tasksResult = await callMCPTool('project-state', 'state_get_tasks', {
+            projectId,
+          }) as { tasks?: Array<Record<string, unknown>> };
+          return NextResponse.json({ tasks: tasksResult.tasks || [] });
+        } catch {
+          return NextResponse.json({ tasks: [] });
+        }
+      }
+
       case 'phase': {
         const phaseType = searchParams.get('phaseType');
         // state_get_phase requires phaseType, so get project's current phase first
@@ -230,6 +242,21 @@ export async function POST(request: NextRequest) {
           approved: params.approved,
           feedback: params.feedback,
           approvedBy: params.approvedBy,
+        });
+        break;
+
+      case 'update_task':
+        if (!params.taskId) {
+          return NextResponse.json(
+            { error: 'taskId is required' },
+            { status: 400 }
+          );
+        }
+        result = await callMCPTool('project-state', 'state_update_task', {
+          taskId: params.taskId,
+          status: params.status,
+          output: params.output,
+          actualHours: params.actualHours,
         });
         break;
 

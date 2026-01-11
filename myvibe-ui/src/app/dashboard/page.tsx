@@ -252,8 +252,8 @@ function DashboardContent() {
         router.push(`/decisions?projectId=${projectId}`);
         break;
       case 'DEVELOPMENT':
-        // Navigate to code or first pending task
-        router.push(`/code?projectId=${projectId}`);
+        // Navigate to tasks page to show pending tasks
+        router.push(`/tasks?projectId=${projectId}`);
         break;
       case 'TESTING':
         router.push(`/audit?projectId=${projectId}`);
@@ -434,77 +434,85 @@ function DashboardContent() {
               </Card>
             </Link>
 
-            <Card className={`${artifactCounts.epicBreakdown > 0 ? 'border-green-200' : ''}`}>
-              <CardContent className="p-4">
-                <div className="flex items-center gap-3 mb-2">
-                  <div className="w-8 h-8 bg-purple-100 rounded-lg flex items-center justify-center">
-                    <Palette className="w-4 h-4 text-purple-600" />
+            <Link href={`/planning?projectId=${projectId}`}>
+              <Card className={`hover:shadow-md transition-shadow cursor-pointer ${artifactCounts.epicBreakdown > 0 ? 'border-green-200' : ''}`}>
+                <CardContent className="p-4">
+                  <div className="flex items-center gap-3 mb-2">
+                    <div className="w-8 h-8 bg-purple-100 rounded-lg flex items-center justify-center">
+                      <Palette className="w-4 h-4 text-purple-600" />
+                    </div>
+                    <div>
+                      <h4 className="font-medium text-gray-900 text-sm">Epic Breakdown</h4>
+                      {artifactCounts.epicBreakdown > 0 ? (
+                        <Badge className="bg-green-100 text-green-700 text-xs">v{artifactCounts.epicBreakdown}</Badge>
+                      ) : (
+                        <span className="text-xs text-gray-400">Not created</span>
+                      )}
+                    </div>
                   </div>
-                  <div>
-                    <h4 className="font-medium text-gray-900 text-sm">Epic Breakdown</h4>
-                    {artifactCounts.epicBreakdown > 0 ? (
-                      <Badge className="bg-green-100 text-green-700 text-xs">v{artifactCounts.epicBreakdown}</Badge>
-                    ) : (
-                      <span className="text-xs text-gray-400">Not created</span>
-                    )}
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
+                </CardContent>
+              </Card>
+            </Link>
 
-            <Card className={`${artifactCounts.taskList > 0 ? 'border-green-200' : ''}`}>
-              <CardContent className="p-4">
-                <div className="flex items-center gap-3 mb-2">
-                  <div className="w-8 h-8 bg-indigo-100 rounded-lg flex items-center justify-center">
-                    <FileText className="w-4 h-4 text-indigo-600" />
+            <Link href={`/tasks?projectId=${projectId}`}>
+              <Card className={`hover:shadow-md transition-shadow cursor-pointer ${artifactCounts.taskList > 0 ? 'border-green-200' : ''}`}>
+                <CardContent className="p-4">
+                  <div className="flex items-center gap-3 mb-2">
+                    <div className="w-8 h-8 bg-indigo-100 rounded-lg flex items-center justify-center">
+                      <FileText className="w-4 h-4 text-indigo-600" />
+                    </div>
+                    <div>
+                      <h4 className="font-medium text-gray-900 text-sm">Task List</h4>
+                      {artifactCounts.taskList > 0 ? (
+                        <Badge className="bg-green-100 text-green-700 text-xs">v{artifactCounts.taskList}</Badge>
+                      ) : (
+                        <span className="text-xs text-gray-400">Not created</span>
+                      )}
+                    </div>
                   </div>
-                  <div>
-                    <h4 className="font-medium text-gray-900 text-sm">Task List</h4>
-                    {artifactCounts.taskList > 0 ? (
-                      <Badge className="bg-green-100 text-green-700 text-xs">v{artifactCounts.taskList}</Badge>
-                    ) : (
-                      <span className="text-xs text-gray-400">Not created</span>
-                    )}
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
+                </CardContent>
+              </Card>
+            </Link>
 
-            <Card className={`${artifactCounts.apiContracts > 0 ? 'border-green-200' : ''}`}>
-              <CardContent className="p-4">
-                <div className="flex items-center gap-3 mb-2">
-                  <div className="w-8 h-8 bg-cyan-100 rounded-lg flex items-center justify-center">
-                    <GitBranch className="w-4 h-4 text-cyan-600" />
+            <Link href={`/planning?projectId=${projectId}`}>
+              <Card className={`hover:shadow-md transition-shadow cursor-pointer ${artifactCounts.apiContracts > 0 ? 'border-green-200' : ''}`}>
+                <CardContent className="p-4">
+                  <div className="flex items-center gap-3 mb-2">
+                    <div className="w-8 h-8 bg-cyan-100 rounded-lg flex items-center justify-center">
+                      <GitBranch className="w-4 h-4 text-cyan-600" />
+                    </div>
+                    <div>
+                      <h4 className="font-medium text-gray-900 text-sm">API Contracts</h4>
+                      {artifactCounts.apiContracts > 0 ? (
+                        <Badge className="bg-green-100 text-green-700 text-xs">v{artifactCounts.apiContracts}</Badge>
+                      ) : (
+                        <span className="text-xs text-gray-400">Not created</span>
+                      )}
+                    </div>
                   </div>
-                  <div>
-                    <h4 className="font-medium text-gray-900 text-sm">API Contracts</h4>
-                    {artifactCounts.apiContracts > 0 ? (
-                      <Badge className="bg-green-100 text-green-700 text-xs">v{artifactCounts.apiContracts}</Badge>
-                    ) : (
-                      <span className="text-xs text-gray-400">Not created</span>
-                    )}
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
+                </CardContent>
+              </Card>
+            </Link>
 
-            <Card className={`${artifactCounts.dataModel > 0 ? 'border-green-200' : ''}`}>
-              <CardContent className="p-4">
-                <div className="flex items-center gap-3 mb-2">
-                  <div className="w-8 h-8 bg-pink-100 rounded-lg flex items-center justify-center">
-                    <FileText className="w-4 h-4 text-pink-600" />
+            <Link href={`/planning?projectId=${projectId}`}>
+              <Card className={`hover:shadow-md transition-shadow cursor-pointer ${artifactCounts.dataModel > 0 ? 'border-green-200' : ''}`}>
+                <CardContent className="p-4">
+                  <div className="flex items-center gap-3 mb-2">
+                    <div className="w-8 h-8 bg-pink-100 rounded-lg flex items-center justify-center">
+                      <FileText className="w-4 h-4 text-pink-600" />
+                    </div>
+                    <div>
+                      <h4 className="font-medium text-gray-900 text-sm">Data Model</h4>
+                      {artifactCounts.dataModel > 0 ? (
+                        <Badge className="bg-green-100 text-green-700 text-xs">v{artifactCounts.dataModel}</Badge>
+                      ) : (
+                        <span className="text-xs text-gray-400">Not created</span>
+                      )}
+                    </div>
                   </div>
-                  <div>
-                    <h4 className="font-medium text-gray-900 text-sm">Data Model</h4>
-                    {artifactCounts.dataModel > 0 ? (
-                      <Badge className="bg-green-100 text-green-700 text-xs">v{artifactCounts.dataModel}</Badge>
-                    ) : (
-                      <span className="text-xs text-gray-400">Not created</span>
-                    )}
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
+                </CardContent>
+              </Card>
+            </Link>
 
             <Link href={`/decisions?projectId=${projectId}`}>
               <Card className="hover:shadow-md transition-shadow cursor-pointer">
