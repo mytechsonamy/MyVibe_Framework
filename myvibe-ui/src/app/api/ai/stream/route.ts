@@ -199,9 +199,12 @@ Generate the necessary code, configurations, or documentation. Be specific and c
               ? reviewResult.feedback
               : JSON.stringify(reviewResult, null, 2);
 
+            // Default to NOT approved - only approve if explicitly true
+            const approved = reviewResult.approved === true;
+
             return {
               reviewOutput: output,
-              chatgptApproved: reviewResult.approved !== false,
+              chatgptApproved: approved,
             };
           }
         );
@@ -243,9 +246,15 @@ Generate the necessary code, configurations, or documentation. Be specific and c
               output = JSON.stringify(challengeResult, null, 2);
             }
 
-            const approved = !challengeResult.issues?.some(
-              (i) => i.severity === 'critical' || i.severity === 'high'
-            );
+            // Default to NOT approved - only approve if explicitly no critical/high issues found
+            // AND there are issues array to check (otherwise we don't know)
+            let approved = false;
+            if (Array.isArray(challengeResult.issues)) {
+              const hasCriticalIssues = challengeResult.issues.some(
+                (i) => i.severity === 'critical' || i.severity === 'high'
+              );
+              approved = !hasCriticalIssues;
+            }
 
             return { challengeOutput: output, geminiApproved: approved };
           }
@@ -283,7 +292,9 @@ Generate the necessary code, configurations, or documentation. Be specific and c
               throw new Error(consensusResult.error);
             }
 
-            const reached = consensusResult.consensus ?? (chatgptApproved && geminiApproved);
+            // Consensus requires BOTH AIs to approve AND consensus check to pass
+            // Default to NOT reached - require explicit consensus
+            const reached = consensusResult.consensus === true && chatgptApproved && geminiApproved;
             const output = consensusResult.summary ||
               (reached ? 'Consensus reached - task approved' : 'Consensus not reached - review needed');
 
