@@ -123,6 +123,10 @@ function TaskExecutionContent() {
   const [lastExecutionError, setLastExecutionError] = useState<string | null>(null);
   const [showManualCompleteConfirm, setShowManualCompleteConfirm] = useState(false);
   const [runningExecutionId, setRunningExecutionId] = useState<string | null>(null);
+  const [executionCount, setExecutionCount] = useState(0);
+  const [maxIterations, setMaxIterations] = useState(5);
+  const [showHumanApproval, setShowHumanApproval] = useState(false);
+  const [humanApprovalFeedback, setHumanApprovalFeedback] = useState('');
 
   // Fetch task details
   const fetchTask = async () => {
@@ -152,17 +156,31 @@ function TaskExecutionContent() {
     }
   };
 
-  // Check for running executions
+  // Check for running executions and iteration count
   const checkRunningExecutions = async () => {
     if (!taskId) return;
     try {
-      const res = await fetch(`/api/ai/executions?taskId=${taskId}&limit=5`);
+      const res = await fetch(`/api/ai/executions?taskId=${taskId}&limit=50`);
       if (res.ok) {
         const data = await res.json();
-        const running = (data.executions || []).find(
+        const executions = data.executions || [];
+        const running = executions.find(
           (e: { status: string; id: string }) => e.status === 'IN_PROGRESS'
         );
         setRunningExecutionId(running?.id || null);
+
+        // Count completed/failed executions (iterations)
+        const iterationCount = executions.filter(
+          (e: { status: string }) => e.status === 'COMPLETED' || e.status === 'FAILED'
+        ).length;
+        setExecutionCount(iterationCount);
+
+        // Check if max iterations reached (no consensus after max tries)
+        const hasConsensus = executions.some(
+          (e: { status: string; consensusReached?: boolean }) =>
+            e.status === 'COMPLETED' && e.consensusReached === true
+        );
+        setShowHumanApproval(iterationCount >= maxIterations && !hasConsensus);
       }
     } catch (err) {
       console.error('Error checking running executions:', err);
@@ -251,6 +269,49 @@ function TaskExecutionContent() {
     } else {
       // Success but no consensus
       setLastExecutionError('Execution completed but consensus was not reached. Review needed.');
+    }
+  };
+
+  // Handle human approval
+  const handleHumanApproval = async (approved: boolean) => {
+    if (!projectId || !taskId) return;
+
+    try {
+      // Record human approval
+      await fetch('/api/sdlc', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          projectId,
+          action: 'record_human_approval',
+          iterationNumber: executionCount,
+          approved,
+          feedback: humanApprovalFeedback,
+          approvedBy: 'user',
+        }),
+      });
+
+      if (approved) {
+        // Mark task as completed with human approval
+        await fetch('/api/sdlc', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            projectId,
+            action: 'update_task',
+            taskId,
+            status: 'COMPLETED',
+            output: `Human approved after ${executionCount} iterations. Feedback: ${humanApprovalFeedback || 'None'}`,
+          }),
+        });
+      }
+
+      setShowHumanApproval(false);
+      setHumanApprovalFeedback('');
+      await fetchTask();
+      await checkRunningExecutions();
+    } catch (err) {
+      console.error('Error recording human approval:', err);
     }
   };
 
@@ -486,6 +547,62 @@ function TaskExecutionContent() {
                       </div>
                     </CardContent>
                   </Card>
+                ) : showHumanApproval ? (
+                  <Card className="border-orange-200 bg-orange-50">
+                    <CardContent className="p-6">
+                      <div className="flex items-center gap-2 mb-4">
+                        <AlertTriangle className="w-6 h-6 text-orange-500" />
+                        <h3 className="font-semibold text-gray-900">Human Approval Required</h3>
+                      </div>
+                      <p className="text-gray-600 mb-4">
+                        Maximum iterations ({maxIterations}) reached without AI consensus.
+                        <br />
+                        <span className="text-sm">
+                          {executionCount} execution(s) completed. Please review and decide.
+                        </span>
+                      </p>
+                      <div className="mb-4">
+                        <label className="block text-sm font-medium text-gray-700 mb-2">
+                          Feedback (optional)
+                        </label>
+                        <textarea
+                          className="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-500 focus:border-orange-500"
+                          rows={3}
+                          placeholder="Add your feedback or notes..."
+                          value={humanApprovalFeedback}
+                          onChange={(e) => setHumanApprovalFeedback(e.target.value)}
+                        />
+                      </div>
+                      <div className="flex justify-center gap-3">
+                        <Button
+                          className="gap-2 bg-green-600 hover:bg-green-700"
+                          onClick={() => handleHumanApproval(true)}
+                        >
+                          <CheckCircle2 className="w-4 h-4" />
+                          Approve & Complete
+                        </Button>
+                        <Button
+                          variant="outline"
+                          className="gap-2 border-orange-300 text-orange-700 hover:bg-orange-100"
+                          onClick={() => {
+                            setShowHumanApproval(false);
+                            // Allow more iterations
+                          }}
+                        >
+                          <Bot className="w-4 h-4" />
+                          Try More Iterations
+                        </Button>
+                        <Button
+                          variant="destructive"
+                          className="gap-2"
+                          onClick={() => handleHumanApproval(false)}
+                        >
+                          <XCircle className="w-4 h-4" />
+                          Reject
+                        </Button>
+                      </div>
+                    </CardContent>
+                  </Card>
                 ) : (
                   <Card>
                     <CardContent className="p-6 text-center">
@@ -493,6 +610,11 @@ function TaskExecutionContent() {
                         <div className="mb-4 p-3 bg-orange-50 border border-orange-200 rounded-lg text-orange-700 text-sm">
                           <AlertTriangle className="w-4 h-4 inline mr-2" />
                           {lastExecutionError}
+                        </div>
+                      )}
+                      {executionCount > 0 && (
+                        <div className="mb-4 text-sm text-gray-500">
+                          Iteration {executionCount} of {maxIterations}
                         </div>
                       )}
                       <Bot className="w-12 h-12 text-purple-300 mx-auto mb-4" />
