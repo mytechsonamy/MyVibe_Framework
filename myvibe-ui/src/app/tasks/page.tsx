@@ -4,11 +4,12 @@ import { Suspense, useState, useEffect } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { AppLayout } from '@/components/layout';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Progress } from '@/components/ui/progress';
+import { KanbanBoard, KanbanTask } from '@/components/artifact';
 import {
   ListTodo,
   ChevronLeft,
@@ -22,7 +23,8 @@ import {
   XCircle,
   AlertCircle,
   Play,
-  Check,
+  List,
+  LayoutGrid,
 } from 'lucide-react';
 
 interface Task {
@@ -45,6 +47,8 @@ interface TaskSummary {
   failed: number;
   blocked: number;
 }
+
+type ViewMode = 'list' | 'kanban';
 
 function RightPanel({ summary }: { summary: TaskSummary }) {
   const progress = summary.total > 0 ? (summary.completed / summary.total) * 100 : 0;
@@ -109,6 +113,7 @@ function TasksContent() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [filter, setFilter] = useState<string>('all');
+  const [viewMode, setViewMode] = useState<ViewMode>('list');
   const [updatingTaskId, setUpdatingTaskId] = useState<string | null>(null);
 
   const fetchTasks = async () => {
@@ -140,7 +145,7 @@ function TasksContent() {
     setRefreshing(false);
   };
 
-  const handleUpdateTask = async (taskId: string, newStatus: 'IN_PROGRESS' | 'COMPLETED') => {
+  const handleUpdateTask = async (taskId: string, newStatus: 'PENDING' | 'IN_PROGRESS' | 'COMPLETED' | 'FAILED' | 'BLOCKED') => {
     if (!projectId) return;
 
     setUpdatingTaskId(taskId);
@@ -169,6 +174,14 @@ function TasksContent() {
     }
   };
 
+  const handleTaskClick = (task: KanbanTask) => {
+    router.push(`/tasks/${task.id}?projectId=${projectId}`);
+  };
+
+  const handleTaskMove = async (taskId: string, newStatus: 'PENDING' | 'IN_PROGRESS' | 'COMPLETED' | 'FAILED' | 'BLOCKED') => {
+    await handleUpdateTask(taskId, newStatus);
+  };
+
   const summary: TaskSummary = {
     total: tasks.length,
     pending: tasks.filter(t => t.status === 'PENDING').length,
@@ -181,6 +194,16 @@ function TasksContent() {
   const filteredTasks = filter === 'all'
     ? tasks
     : tasks.filter(t => t.status === filter);
+
+  // Convert tasks to KanbanTask format
+  const kanbanTasks: KanbanTask[] = tasks.map(task => ({
+    id: task.id,
+    title: task.title,
+    description: task.description,
+    status: task.status,
+    estimatedHours: task.estimatedHours,
+    actualHours: task.actualHours,
+  }));
 
   const getStatusIcon = (status: string) => {
     switch (status) {
@@ -224,15 +247,38 @@ function TasksContent() {
               Back to Dashboard
             </Button>
           </Link>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handleRefresh}
-            disabled={refreshing || !projectId}
-          >
-            <RefreshCw className={`w-4 h-4 mr-2 ${refreshing ? 'animate-spin' : ''}`} />
-            Refresh
-          </Button>
+          <div className="flex items-center gap-2">
+            {/* View Mode Toggle */}
+            <div className="flex bg-gray-100 rounded-md p-1">
+              <Button
+                variant={viewMode === 'list' ? 'secondary' : 'ghost'}
+                size="sm"
+                onClick={() => setViewMode('list')}
+                className="gap-1"
+              >
+                <List className="w-4 h-4" />
+                List
+              </Button>
+              <Button
+                variant={viewMode === 'kanban' ? 'secondary' : 'ghost'}
+                size="sm"
+                onClick={() => setViewMode('kanban')}
+                className="gap-1"
+              >
+                <LayoutGrid className="w-4 h-4" />
+                Kanban
+              </Button>
+            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleRefresh}
+              disabled={refreshing || !projectId}
+            >
+              <RefreshCw className={`w-4 h-4 mr-2 ${refreshing ? 'animate-spin' : ''}`} />
+              Refresh
+            </Button>
+          </div>
         </div>
 
         {loading ? (
@@ -261,7 +307,15 @@ function TasksContent() {
               <p className="text-gray-600">Tasks will appear here once the Planning phase is complete.</p>
             </CardContent>
           </Card>
+        ) : viewMode === 'kanban' ? (
+          /* Kanban View */
+          <KanbanBoard
+            tasks={kanbanTasks}
+            onTaskMove={handleTaskMove}
+            onTaskClick={handleTaskClick}
+          />
         ) : (
+          /* List View */
           <>
             {/* Filter Tabs */}
             <div className="flex gap-2 flex-wrap">

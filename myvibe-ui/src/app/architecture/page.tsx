@@ -8,6 +8,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
+import { ArtifactRenderer } from '@/components/artifact';
 import {
   GitBranch,
   ChevronLeft,
@@ -201,16 +202,14 @@ function ArchitectureContent() {
               </Button>
             </div>
 
-            {/* Content */}
-            <Card>
-              <CardContent className="p-6">
-                <div className="prose prose-sm max-w-none">
-                  <pre className="whitespace-pre-wrap text-sm text-gray-700 font-sans bg-gray-50 p-4 rounded-lg overflow-auto max-h-[600px]">
-                    {artifact.content}
-                  </pre>
-                </div>
-              </CardContent>
-            </Card>
+            {/* Content - Visual JIRA-like rendering */}
+            <ArtifactRenderer
+              content={artifact.content}
+              title={artifact.title}
+              defaultViewMode="cards"
+              showTableOfContents={true}
+              maxHeight="calc(100vh - 300px)"
+            />
           </>
         )}
       </div>
