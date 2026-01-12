@@ -122,6 +122,7 @@ function TaskExecutionContent() {
   const [projectName, setProjectName] = useState<string>('');
   const [lastExecutionError, setLastExecutionError] = useState<string | null>(null);
   const [showManualCompleteConfirm, setShowManualCompleteConfirm] = useState(false);
+  const [runningExecutionId, setRunningExecutionId] = useState<string | null>(null);
 
   // Fetch task details
   const fetchTask = async () => {
@@ -151,8 +152,26 @@ function TaskExecutionContent() {
     }
   };
 
+  // Check for running executions
+  const checkRunningExecutions = async () => {
+    if (!taskId) return;
+    try {
+      const res = await fetch(`/api/ai/executions?taskId=${taskId}&limit=5`);
+      if (res.ok) {
+        const data = await res.json();
+        const running = (data.executions || []).find(
+          (e: { status: string; id: string }) => e.status === 'IN_PROGRESS'
+        );
+        setRunningExecutionId(running?.id || null);
+      }
+    } catch (err) {
+      console.error('Error checking running executions:', err);
+    }
+  };
+
   useEffect(() => {
     fetchTask();
+    checkRunningExecutions();
     // Save active task to localStorage for navigation
     if (projectId && taskId) {
       localStorage.setItem('activeTaskId', taskId);
@@ -192,6 +211,7 @@ function TaskExecutionContent() {
 
   // Start AI execution with streaming
   const handleExecuteAI = () => {
+    if (runningExecutionId) return; // Prevent starting if already running
     setExecuting(true);
     setActiveTab('execution');
     setLastExecutionError(null); // Clear previous error
@@ -206,6 +226,7 @@ function TaskExecutionContent() {
     geminiApproved?: boolean;
   }) => {
     setExecuting(false);
+    setRunningExecutionId(null); // Clear running execution
 
     if (result.success && result.consensus) {
       // Mark task as completed
@@ -225,6 +246,8 @@ function TaskExecutionContent() {
       // Execution failed - show error and redirect to history
       setLastExecutionError('Execution failed. Check the History tab for details.');
       setActiveTab('history');
+      // Refresh to check if execution is still stuck as running
+      await checkRunningExecutions();
     } else {
       // Success but no consensus
       setLastExecutionError('Execution completed but consensus was not reached. Review needed.');
@@ -352,9 +375,10 @@ function TaskExecutionContent() {
                   <Button
                     className="gap-2 bg-purple-600 hover:bg-purple-700"
                     onClick={handleExecuteAI}
+                    disabled={!!runningExecutionId}
                   >
                     <Bot className="w-4 h-4" />
-                    Execute with AI
+                    {runningExecutionId ? 'Execution Running...' : 'Execute with AI'}
                   </Button>
                   {!showManualCompleteConfirm ? (
                     <Button
@@ -430,6 +454,38 @@ function TaskExecutionContent() {
                     onComplete={handleExecutionComplete}
                     onCancel={() => setExecuting(false)}
                   />
+                ) : runningExecutionId ? (
+                  <Card className="border-blue-200 bg-blue-50">
+                    <CardContent className="p-6 text-center">
+                      <div className="flex items-center justify-center gap-2 mb-4">
+                        <PlayCircle className="w-8 h-8 text-blue-500 animate-pulse" />
+                      </div>
+                      <h3 className="font-semibold text-gray-900 mb-2">Execution In Progress</h3>
+                      <p className="text-gray-600 mb-4">
+                        An execution is currently running for this task. Check the History tab for details.
+                      </p>
+                      <div className="flex justify-center gap-3">
+                        <Button
+                          variant="outline"
+                          className="gap-2"
+                          onClick={() => {
+                            setSelectedExecutionId(runningExecutionId);
+                            setActiveTab('history');
+                          }}
+                        >
+                          <History className="w-4 h-4" />
+                          View in History
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => checkRunningExecutions()}
+                        >
+                          Refresh Status
+                        </Button>
+                      </div>
+                    </CardContent>
+                  </Card>
                 ) : (
                   <Card>
                     <CardContent className="p-6 text-center">
