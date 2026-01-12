@@ -47,7 +47,14 @@ import {
   // Decision schemas
   GetDecisionsSchema,
   GetIterationHistorySchema,
-  CreateTasksFromArtifactSchema
+  CreateTasksFromArtifactSchema,
+  // Execution tracking schemas
+  CreateExecutionSchema,
+  UpdateExecutionStepSchema,
+  RecordFileChangeSchema,
+  CompleteExecutionSchema,
+  GetExecutionsSchema,
+  GetExecutionDetailSchema
 } from "./schemas/state.js";
 import bcrypt from "bcryptjs";
 
@@ -1011,13 +1018,42 @@ server.tool(
       });
 
       // 📊 LOG: AI Reviews
-      // Parse reviews to determine approval status
-      const chatgptApproved = params.chatgptReview?.toLowerCase().includes('approved') ||
-        params.chatgptReview?.toLowerCase().includes('approve') ||
-        !params.chatgptReview?.toLowerCase().includes('reject');
-      const geminiApproved = params.geminiChallenge?.toLowerCase().includes('approved') ||
-        params.geminiChallenge?.toLowerCase().includes('approve') ||
-        !params.geminiChallenge?.toLowerCase().includes('reject');
+      // Parse reviews to determine approval status by extracting the approved field from JSON
+      const parseApprovalStatus = (jsonStr: string | undefined): boolean => {
+        if (!jsonStr) return false;
+        try {
+          // Try to parse as JSON first
+          const data = JSON.parse(jsonStr);
+          if (typeof data.approved === 'boolean') return data.approved;
+          // Check nested review/challenge field
+          if (data.review) {
+            try {
+              const nested = JSON.parse(data.review);
+              if (typeof nested.approved === 'boolean') return nested.approved;
+            } catch { /* ignore nested parse errors */ }
+          }
+          if (data.challenge) {
+            try {
+              const nested = JSON.parse(data.challenge);
+              if (typeof nested.approved === 'boolean') return nested.approved;
+            } catch { /* ignore nested parse errors */ }
+          }
+        } catch { /* not valid JSON, try regex fallback */ }
+
+        // Fallback: Look for "approved": true or "approved": false specifically
+        const lowerStr = jsonStr.toLowerCase();
+        if (lowerStr.includes('"approved": true') || lowerStr.includes('"approved":true')) {
+          return true;
+        }
+        if (lowerStr.includes('"approved": false') || lowerStr.includes('"approved":false')) {
+          return false;
+        }
+        // Default to false if we can't determine
+        return false;
+      };
+
+      const chatgptApproved = parseApprovalStatus(params.chatgptReview);
+      const geminiApproved = parseApprovalStatus(params.geminiChallenge);
 
       logger.logAIReview(
         params.projectId,
@@ -3288,6 +3324,480 @@ server.tool(
 );
 
 // ============================================================================
+// EXECUTION TRACKING TOOLS
+// ============================================================================
+
+server.tool(
+  "state_create_execution",
+  "Create a new execution record for a task. Returns execution ID to use for tracking steps and file changes.",
+  CreateExecutionSchema.shape,
+  async (params) => {
+    try {
+      const db = getDb();
+
+      // Get task to verify it exists
+      const task = await db.task.findUnique({
+        where: { id: params.taskId },
+        include: {
+          phase: { include: { project: true } },
+          executions: { orderBy: { executionNumber: 'desc' }, take: 1 }
+        }
+      });
+
+      if (!task) {
+        return {
+          content: [{ type: "text", text: JSON.stringify({ success: false, error: "Task not found" }) }],
+          isError: true
+        };
+      }
+
+      // Calculate next execution number
+      const nextNumber = task.executions.length > 0
+        ? task.executions[0].executionNumber + 1
+        : 1;
+
+      // Create execution record
+      const execution = await db.taskExecution.create({
+        data: {
+          taskId: params.taskId,
+          executionNumber: nextNumber,
+          status: 'IN_PROGRESS',
+          startedAt: new Date()
+        }
+      });
+
+      logger.info('execution_created', {
+        project_id: task.phase.project.id,
+        project_name: task.phase.project.name,
+        task_id: params.taskId,
+        task_title: task.title,
+        execution_id: execution.id,
+        execution_number: nextNumber,
+        message: `Execution #${nextNumber} started for task "${task.title}"`
+      });
+
+      return {
+        content: [{
+          type: "text",
+          text: JSON.stringify({
+            success: true,
+            execution: {
+              id: execution.id,
+              taskId: execution.taskId,
+              executionNumber: execution.executionNumber,
+              status: execution.status,
+              startedAt: execution.startedAt
+            },
+            message: `Execution #${nextNumber} created for task "${task.title}"`
+          }, null, 2)
+        }]
+      };
+    } catch (error) {
+      logger.error('error', { message: `Failed to create execution: ${error}` });
+      return {
+        content: [{ type: "text", text: JSON.stringify({ success: false, error: String(error) }) }],
+        isError: true
+      };
+    }
+  }
+);
+
+server.tool(
+  "state_update_execution_step",
+  "Update or create an execution step with status and output. Use this to track real-time progress of each step.",
+  UpdateExecutionStepSchema.shape,
+  async (params) => {
+    try {
+      const db = getDb();
+
+      // Verify execution exists
+      const execution = await db.taskExecution.findUnique({
+        where: { id: params.executionId }
+      });
+
+      if (!execution) {
+        return {
+          content: [{ type: "text", text: JSON.stringify({ success: false, error: "Execution not found" }) }],
+          isError: true
+        };
+      }
+
+      // Calculate timing
+      const now = new Date();
+      const isStarting = params.status === 'running';
+      const isCompleting = params.status === 'completed' || params.status === 'failed';
+
+      // Upsert step
+      const step = await db.executionStep.upsert({
+        where: {
+          executionId_stepNumber: {
+            executionId: params.executionId,
+            stepNumber: params.stepNumber
+          }
+        },
+        create: {
+          executionId: params.executionId,
+          stepNumber: params.stepNumber,
+          stepName: params.stepName,
+          status: params.status,
+          output: params.output,
+          errorOutput: params.errorOutput,
+          startedAt: isStarting ? now : undefined
+        },
+        update: {
+          stepName: params.stepName,
+          status: params.status,
+          output: params.output,
+          errorOutput: params.errorOutput,
+          startedAt: isStarting ? now : undefined,
+          completedAt: isCompleting ? now : undefined,
+          durationMs: isCompleting ? undefined : undefined // Will be calculated by trigger
+        }
+      });
+
+      // Calculate duration if completing
+      if (isCompleting && step.startedAt) {
+        const durationMs = now.getTime() - step.startedAt.getTime();
+        await db.executionStep.update({
+          where: { id: step.id },
+          data: { durationMs }
+        });
+      }
+
+      logger.info('execution_step_updated', {
+        execution_id: params.executionId,
+        step_number: params.stepNumber,
+        step_name: params.stepName,
+        status: params.status,
+        message: `Step ${params.stepNumber} (${params.stepName}): ${params.status}`
+      });
+
+      return {
+        content: [{
+          type: "text",
+          text: JSON.stringify({
+            success: true,
+            step: {
+              id: step.id,
+              executionId: step.executionId,
+              stepNumber: step.stepNumber,
+              stepName: step.stepName,
+              status: step.status,
+              startedAt: step.startedAt,
+              completedAt: step.completedAt
+            },
+            message: `Step ${params.stepNumber} (${params.stepName}) updated to ${params.status}`
+          }, null, 2)
+        }]
+      };
+    } catch (error) {
+      logger.error('error', { message: `Failed to update execution step: ${error}` });
+      return {
+        content: [{ type: "text", text: JSON.stringify({ success: false, error: String(error) }) }],
+        isError: true
+      };
+    }
+  }
+);
+
+server.tool(
+  "state_record_file_change",
+  "Record a file change during task execution. Track files created, modified, or deleted.",
+  RecordFileChangeSchema.shape,
+  async (params) => {
+    try {
+      const db = getDb();
+
+      // Verify execution exists
+      const execution = await db.taskExecution.findUnique({
+        where: { id: params.executionId }
+      });
+
+      if (!execution) {
+        return {
+          content: [{ type: "text", text: JSON.stringify({ success: false, error: "Execution not found" }) }],
+          isError: true
+        };
+      }
+
+      // Create file change record
+      const fileChange = await db.executionFileChange.create({
+        data: {
+          executionId: params.executionId,
+          filePath: params.filePath,
+          action: params.action,
+          contentBefore: params.contentBefore,
+          contentAfter: params.contentAfter,
+          sizeBytes: params.sizeBytes
+        }
+      });
+
+      logger.info('file_change_recorded', {
+        execution_id: params.executionId,
+        file_path: params.filePath,
+        action: params.action,
+        size_bytes: params.sizeBytes,
+        message: `File ${params.action}: ${params.filePath}`
+      });
+
+      return {
+        content: [{
+          type: "text",
+          text: JSON.stringify({
+            success: true,
+            fileChange: {
+              id: fileChange.id,
+              executionId: fileChange.executionId,
+              filePath: fileChange.filePath,
+              action: fileChange.action,
+              sizeBytes: fileChange.sizeBytes,
+              timestamp: fileChange.timestamp
+            },
+            message: `File ${params.action}: ${params.filePath}`
+          }, null, 2)
+        }]
+      };
+    } catch (error) {
+      logger.error('error', { message: `Failed to record file change: ${error}` });
+      return {
+        content: [{ type: "text", text: JSON.stringify({ success: false, error: String(error) }) }],
+        isError: true
+      };
+    }
+  }
+);
+
+server.tool(
+  "state_complete_execution",
+  "Mark an execution as complete with final status and results. Records AI outputs and consensus.",
+  CompleteExecutionSchema.shape,
+  async (params) => {
+    try {
+      const db = getDb();
+
+      // Get execution with task info
+      const executionData = await db.taskExecution.findUnique({
+        where: { id: params.executionId },
+        include: {
+          task: {
+            include: {
+              phase: { include: { project: true } }
+            }
+          }
+        }
+      });
+
+      if (!executionData) {
+        return {
+          content: [{ type: "text", text: JSON.stringify({ success: false, error: "Execution not found" }) }],
+          isError: true
+        };
+      }
+
+      // Calculate duration
+      const now = new Date();
+      const durationMs = now.getTime() - executionData.startedAt.getTime();
+
+      // Update execution
+      const execution = await db.taskExecution.update({
+        where: { id: params.executionId },
+        data: {
+          status: params.status,
+          completedAt: now,
+          durationMs,
+          codeGeneration: params.codeGeneration,
+          chatgptReview: params.chatgptReview,
+          geminiChallenge: params.geminiChallenge,
+          consensusResult: params.consensusResult,
+          chatgptApproved: params.chatgptApproved,
+          geminiApproved: params.geminiApproved,
+          consensusReached: params.consensusReached
+        },
+        include: {
+          steps: { orderBy: { stepNumber: 'asc' } },
+          fileChanges: { orderBy: { timestamp: 'asc' } }
+        }
+      });
+
+      logger.info('execution_completed', {
+        project_id: executionData.task.phase.project.id,
+        project_name: executionData.task.phase.project.name,
+        task_id: executionData.taskId,
+        task_title: executionData.task.title,
+        execution_id: params.executionId,
+        execution_number: executionData.executionNumber,
+        status: params.status,
+        duration_ms: durationMs,
+        consensus_reached: params.consensusReached,
+        steps_count: execution.steps.length,
+        file_changes_count: execution.fileChanges.length,
+        message: `Execution #${executionData.executionNumber} ${params.status}: ${executionData.task.title}`
+      });
+
+      return {
+        content: [{
+          type: "text",
+          text: JSON.stringify({
+            success: true,
+            execution: {
+              id: execution.id,
+              taskId: execution.taskId,
+              executionNumber: execution.executionNumber,
+              status: execution.status,
+              startedAt: execution.startedAt,
+              completedAt: execution.completedAt,
+              durationMs: execution.durationMs,
+              consensusReached: execution.consensusReached,
+              stepsCount: execution.steps.length,
+              fileChangesCount: execution.fileChanges.length
+            },
+            message: `Execution #${executionData.executionNumber} completed with status: ${params.status}`
+          }, null, 2)
+        }]
+      };
+    } catch (error) {
+      logger.error('error', { message: `Failed to complete execution: ${error}` });
+      return {
+        content: [{ type: "text", text: JSON.stringify({ success: false, error: String(error) }) }],
+        isError: true
+      };
+    }
+  }
+);
+
+server.tool(
+  "state_get_executions",
+  "Get execution history for a task. Returns list of past executions with summary info.",
+  GetExecutionsSchema.shape,
+  async (params) => {
+    try {
+      const db = getDb();
+
+      const executions = await db.taskExecution.findMany({
+        where: { taskId: params.taskId },
+        orderBy: { executionNumber: 'desc' },
+        take: params.limit || 10,
+        include: {
+          _count: {
+            select: { steps: true, fileChanges: true }
+          }
+        }
+      });
+
+      return {
+        content: [{
+          type: "text",
+          text: JSON.stringify({
+            success: true,
+            executions: executions.map(e => ({
+              id: e.id,
+              executionNumber: e.executionNumber,
+              status: e.status,
+              startedAt: e.startedAt,
+              completedAt: e.completedAt,
+              durationMs: e.durationMs,
+              consensusReached: e.consensusReached,
+              chatgptApproved: e.chatgptApproved,
+              geminiApproved: e.geminiApproved,
+              stepsCount: e._count.steps,
+              fileChangesCount: e._count.fileChanges
+            })),
+            totalCount: executions.length
+          }, null, 2)
+        }]
+      };
+    } catch (error) {
+      logger.error('error', { message: `Failed to get executions: ${error}` });
+      return {
+        content: [{ type: "text", text: JSON.stringify({ success: false, error: String(error) }) }],
+        isError: true
+      };
+    }
+  }
+);
+
+server.tool(
+  "state_get_execution_detail",
+  "Get detailed execution info including all steps, file changes, and AI outputs.",
+  GetExecutionDetailSchema.shape,
+  async (params) => {
+    try {
+      const db = getDb();
+
+      const execution = await db.taskExecution.findUnique({
+        where: { id: params.executionId },
+        include: {
+          task: {
+            select: { id: true, title: true, description: true }
+          },
+          steps: { orderBy: { stepNumber: 'asc' } },
+          fileChanges: { orderBy: { timestamp: 'asc' } }
+        }
+      });
+
+      if (!execution) {
+        return {
+          content: [{ type: "text", text: JSON.stringify({ success: false, error: "Execution not found" }) }],
+          isError: true
+        };
+      }
+
+      return {
+        content: [{
+          type: "text",
+          text: JSON.stringify({
+            success: true,
+            execution: {
+              id: execution.id,
+              taskId: execution.taskId,
+              task: execution.task,
+              executionNumber: execution.executionNumber,
+              status: execution.status,
+              startedAt: execution.startedAt,
+              completedAt: execution.completedAt,
+              durationMs: execution.durationMs,
+              codeGeneration: execution.codeGeneration,
+              chatgptReview: execution.chatgptReview,
+              geminiChallenge: execution.geminiChallenge,
+              consensusResult: execution.consensusResult,
+              chatgptApproved: execution.chatgptApproved,
+              geminiApproved: execution.geminiApproved,
+              consensusReached: execution.consensusReached,
+              steps: execution.steps.map(s => ({
+                id: s.id,
+                stepNumber: s.stepNumber,
+                stepName: s.stepName,
+                status: s.status,
+                output: s.output,
+                errorOutput: s.errorOutput,
+                startedAt: s.startedAt,
+                completedAt: s.completedAt,
+                durationMs: s.durationMs
+              })),
+              fileChanges: execution.fileChanges.map(f => ({
+                id: f.id,
+                filePath: f.filePath,
+                action: f.action,
+                sizeBytes: f.sizeBytes,
+                timestamp: f.timestamp,
+                hasContentBefore: !!f.contentBefore,
+                hasContentAfter: !!f.contentAfter
+              }))
+            }
+          }, null, 2)
+        }]
+      };
+    } catch (error) {
+      logger.error('error', { message: `Failed to get execution detail: ${error}` });
+      return {
+        content: [{ type: "text", text: JSON.stringify({ success: false, error: String(error) }) }],
+        isError: true
+      };
+    }
+  }
+);
+
+// ============================================================================
 // START SERVER
 // ============================================================================
 
@@ -3303,7 +3813,7 @@ async function main() {
   await server.connect(transport);
 
   console.error("Project State MCP Server started successfully");
-  console.error("Available tools: state_create_project, state_get_project, state_get_phase, state_start_phase, state_advance_phase, state_update_phase_max_iterations, state_create_iteration, state_record_review, state_record_consensus, state_record_human_approval, state_save_artifact, state_get_artifact, state_register_agent, state_get_agents, state_create_task, state_update_task, state_get_tasks, state_run_quality_gate, state_link_brownfield_analysis, state_get_brownfield_projects, state_create_sprint, state_get_sprint, state_get_sprints, state_start_sprint, state_complete_sprint, state_update_sprint, state_assign_task_to_sprint, state_create_user, state_validate_login, state_get_user, state_check_project_limit, state_create_license, state_get_license, state_get_decisions, state_get_iteration_history");
+  console.error("Available tools: state_create_project, state_get_project, state_get_phase, state_start_phase, state_advance_phase, state_update_phase_max_iterations, state_create_iteration, state_record_review, state_record_consensus, state_record_human_approval, state_save_artifact, state_get_artifact, state_register_agent, state_get_agents, state_create_task, state_update_task, state_get_tasks, state_run_quality_gate, state_link_brownfield_analysis, state_get_brownfield_projects, state_create_sprint, state_get_sprint, state_get_sprints, state_start_sprint, state_complete_sprint, state_update_sprint, state_assign_task_to_sprint, state_create_user, state_validate_login, state_get_user, state_check_project_limit, state_create_license, state_get_license, state_get_decisions, state_get_iteration_history, state_create_execution, state_update_execution_step, state_record_file_change, state_complete_execution, state_get_executions, state_get_execution_detail");
 }
 
 // Handle shutdown

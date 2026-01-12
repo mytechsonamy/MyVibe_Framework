@@ -287,12 +287,21 @@ Respond in JSON format:
         timestamp: new Date().toISOString()
       };
     } catch {
-      // Fallback parsing
+      // Fallback parsing - check for explicit approval/rejection patterns
+      const lowerContent = content.toLowerCase();
+      let approved = false; // Default to false for safety
+      if (lowerContent.includes('"approved": true') || lowerContent.includes('"approved":true')) {
+        approved = true;
+      } else if (lowerContent.includes('"approved": false') || lowerContent.includes('"approved":false')) {
+        approved = false;
+      } else if (lowerContent.includes('reject')) {
+        approved = false;
+      }
       return {
         agentId,
         analysis: content,
         concerns: [],
-        approved: !content.toLowerCase().includes('reject'),
+        approved,
         confidence: 60,
         timestamp: new Date().toISOString()
       };
@@ -736,8 +745,18 @@ Respond in JSON:
         }))
       };
     } catch {
+      // Fallback parsing - check for explicit approval/rejection patterns
+      const lowerContent = content.toLowerCase();
+      let approved = false; // Default to false for safety
+      if (lowerContent.includes('"approved": true') || lowerContent.includes('"approved":true')) {
+        approved = true;
+      } else if (lowerContent.includes('"approved": false') || lowerContent.includes('"approved":false')) {
+        approved = false;
+      } else if (lowerContent.includes('reject')) {
+        approved = false;
+      }
       return {
-        approved: !content.toLowerCase().includes('reject'),
+        approved,
         concerns: [],
         suggestions: []
       };

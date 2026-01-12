@@ -389,7 +389,8 @@ model Task {
   
   // Relations
   qualityGates QualityGate[]
-  
+  executions   TaskExecution[]
+
   @@map("tasks")
 }
 
@@ -411,6 +412,103 @@ model QualityGate {
 
   @@unique([taskId, level])
   @@map("quality_gates")
+}
+
+// ============================================================================
+// TASK EXECUTION TRACKING
+// ============================================================================
+
+enum ExecutionStatus {
+  IN_PROGRESS
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+model TaskExecution {
+  id              String   @id @default(uuid())
+  taskId          String
+  task            Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  // Execution identification
+  executionNumber Int      // 1, 2, 3, etc. per task
+  status          ExecutionStatus @default(IN_PROGRESS)
+
+  // Step outputs (stored for history)
+  codeGeneration  String?  @db.Text
+  chatgptReview   String?  @db.Text
+  geminiChallenge String?  @db.Text
+  consensusResult String?  @db.Text
+
+  // Consensus tracking
+  chatgptApproved  Boolean?
+  geminiApproved   Boolean?
+  consensusReached Boolean?
+
+  // Timing
+  startedAt       DateTime @default(now())
+  completedAt     DateTime?
+  durationMs      Int?
+
+  // Relations
+  steps           ExecutionStep[]
+  fileChanges     ExecutionFileChange[]
+
+  // Timestamps
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@unique([taskId, executionNumber])
+  @@index([taskId])
+  @@map("task_executions")
+}
+
+model ExecutionStep {
+  id           String   @id @default(uuid())
+  executionId  String
+  execution    TaskExecution @relation(fields: [executionId], references: [id], onDelete: Cascade)
+
+  // Step identification
+  stepNumber   Int      // 1, 2, 3, 4, 5
+  stepName     String   // "Code Generation", "ChatGPT Review", etc.
+  status       String   @default("pending") // pending, running, completed, failed
+
+  // Output
+  output       String?  @db.Text
+  errorOutput  String?  @db.Text
+
+  // Timing
+  startedAt    DateTime?
+  completedAt  DateTime?
+  durationMs   Int?
+
+  // Timestamps
+  createdAt    DateTime @default(now())
+
+  @@unique([executionId, stepNumber])
+  @@index([executionId])
+  @@map("execution_steps")
+}
+
+model ExecutionFileChange {
+  id            String   @id @default(uuid())
+  executionId   String
+  execution     TaskExecution @relation(fields: [executionId], references: [id], onDelete: Cascade)
+
+  // File information
+  filePath      String
+  action        String   // created, modified, deleted
+
+  // Content tracking
+  contentBefore String?  @db.Text
+  contentAfter  String?  @db.Text
+  sizeBytes     Int?
+
+  // Timestamp
+  timestamp     DateTime @default(now())
+
+  @@index([executionId])
+  @@map("execution_file_changes")
 }
 
 model Sprint {

@@ -394,6 +394,67 @@ export const CreateTasksFromArtifactSchema = z.object({
 }).strict();
 
 // ============================================================================
+// TASK EXECUTION TRACKING SCHEMAS
+// ============================================================================
+
+export const ExecutionStatusSchema = z.enum([
+  "IN_PROGRESS",
+  "COMPLETED",
+  "FAILED",
+  "CANCELLED"
+]);
+
+export const ExecutionStepStatusSchema = z.enum([
+  "pending",
+  "running",
+  "completed",
+  "failed"
+]);
+
+export const CreateExecutionSchema = z.object({
+  taskId: z.string().uuid().describe("Task UUID")
+}).strict();
+
+export const UpdateExecutionStepSchema = z.object({
+  executionId: z.string().uuid().describe("Execution UUID"),
+  stepNumber: z.number().int().min(1).max(10).describe("Step number (1-5)"),
+  stepName: z.string().describe("Step name (e.g., 'Code Generation')"),
+  status: ExecutionStepStatusSchema.describe("Step status"),
+  output: z.string().optional().describe("Step output"),
+  errorOutput: z.string().optional().describe("Error output if failed")
+}).strict();
+
+export const RecordFileChangeSchema = z.object({
+  executionId: z.string().uuid().describe("Execution UUID"),
+  filePath: z.string().describe("File path"),
+  action: z.enum(["created", "modified", "deleted"]).describe("File action"),
+  contentBefore: z.string().optional().describe("Content before change"),
+  contentAfter: z.string().optional().describe("Content after change"),
+  sizeBytes: z.number().int().optional().describe("File size in bytes")
+}).strict();
+
+export const CompleteExecutionSchema = z.object({
+  executionId: z.string().uuid().describe("Execution UUID"),
+  status: ExecutionStatusSchema.describe("Final status"),
+  codeGeneration: z.string().optional().describe("Generated code output"),
+  chatgptReview: z.string().optional().describe("ChatGPT review output"),
+  geminiChallenge: z.string().optional().describe("Gemini challenge output"),
+  consensusResult: z.string().optional().describe("Consensus result"),
+  chatgptApproved: z.boolean().optional().describe("ChatGPT approval"),
+  geminiApproved: z.boolean().optional().describe("Gemini approval"),
+  consensusReached: z.boolean().optional().describe("Whether consensus was reached")
+}).strict();
+
+export const GetExecutionsSchema = z.object({
+  taskId: z.string().uuid().describe("Task UUID"),
+  limit: z.number().int().min(1).max(50).default(10).describe("Maximum executions to return")
+}).strict();
+
+export const GetExecutionDetailSchema = z.object({
+  executionId: z.string().uuid().describe("Execution UUID")
+}).strict();
+
+// ============================================================================
 // EXPORT TYPES
 // ============================================================================
 
@@ -437,3 +498,11 @@ export type CreateLicenseInput = z.infer<typeof CreateLicenseSchema>;
 
 // Task creation from artifact
 export type CreateTasksFromArtifactInput = z.infer<typeof CreateTasksFromArtifactSchema>;
+
+// Task execution tracking types
+export type CreateExecutionInput = z.infer<typeof CreateExecutionSchema>;
+export type UpdateExecutionStepInput = z.infer<typeof UpdateExecutionStepSchema>;
+export type RecordFileChangeInput = z.infer<typeof RecordFileChangeSchema>;
+export type CompleteExecutionInput = z.infer<typeof CompleteExecutionSchema>;
+export type GetExecutionsInput = z.infer<typeof GetExecutionsSchema>;
+export type GetExecutionDetailInput = z.infer<typeof GetExecutionDetailSchema>;

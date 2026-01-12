@@ -45,6 +45,10 @@ export type EventType =
   | 'license_created'
   | 'brownfield_project_created'
   | 'brownfield_analysis_linked'
+  | 'execution_created'
+  | 'execution_step_updated'
+  | 'execution_completed'
+  | 'file_change_recorded'
   | 'error'
   | 'warning'
   | 'info';
