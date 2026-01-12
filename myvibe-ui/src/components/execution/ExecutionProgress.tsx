@@ -88,7 +88,13 @@ export function ExecutionProgress({
     setSteps(INITIAL_STEPS);
     setExpandedSteps(new Set());
 
+    let streamCompleted = false;
+
     try {
+      // Add timeout for the initial connection
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 300000); // 5 minute timeout
+
       const response = await fetch('/api/ai/stream', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -99,7 +105,10 @@ export function ExecutionProgress({
           projectId,
           projectName,
         }),
+        signal: controller.signal,
       });
+
+      clearTimeout(timeoutId);
 
       if (!response.ok) {
         throw new Error(`Failed to start execution: ${response.statusText}`);
@@ -115,7 +124,14 @@ export function ExecutionProgress({
 
       while (true) {
         const { done, value } = await reader.read();
-        if (done) break;
+        if (done) {
+          // Stream ended - check if we got a proper completion event
+          if (!streamCompleted) {
+            console.warn('Stream ended without completion event');
+            setError('Connection closed unexpectedly. Check execution history for status.');
+          }
+          break;
+        }
 
         buffer += decoder.decode(value, { stream: true });
         const lines = buffer.split('\n\n');
@@ -125,6 +141,10 @@ export function ExecutionProgress({
           if (line.startsWith('data: ')) {
             try {
               const event = JSON.parse(line.slice(6));
+              // Track if we received a completion event
+              if (event.type === 'execution_complete' || event.type === 'error') {
+                streamCompleted = true;
+              }
               handleEvent(event);
             } catch (e) {
               console.error('Failed to parse event:', e);
@@ -133,10 +153,18 @@ export function ExecutionProgress({
         }
       }
     } catch (err) {
-      setError(String(err));
+      if (err instanceof Error && err.name === 'AbortError') {
+        setError('Execution timed out after 5 minutes. Check execution history for status.');
+      } else {
+        setError(String(err));
+      }
+      // Notify parent of failure
+      onComplete?.({ success: false });
+    } finally {
+      // Always set isRunning to false when done
       setIsRunning(false);
     }
-  }, [taskId, taskTitle, taskDescription, projectId, projectName]);
+  }, [taskId, taskTitle, taskDescription, projectId, projectName, onComplete]);
 
   const handleEvent = (event: {
     type: string;

@@ -120,6 +120,7 @@ function TaskExecutionContent() {
   const [activeTab, setActiveTab] = useState('execution');
   const [selectedExecutionId, setSelectedExecutionId] = useState<string | null>(null);
   const [projectName, setProjectName] = useState<string>('');
+  const [lastExecutionError, setLastExecutionError] = useState<string | null>(null);
 
   // Fetch task details
   const fetchTask = async () => {
@@ -192,6 +193,7 @@ function TaskExecutionContent() {
   const handleExecuteAI = () => {
     setExecuting(true);
     setActiveTab('execution');
+    setLastExecutionError(null); // Clear previous error
   };
 
   // Handle execution completion
@@ -206,6 +208,7 @@ function TaskExecutionContent() {
 
     if (result.success && result.consensus) {
       // Mark task as completed
+      setLastExecutionError(null);
       await fetch('/api/sdlc', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -217,6 +220,13 @@ function TaskExecutionContent() {
         }),
       });
       await fetchTask();
+    } else if (!result.success) {
+      // Execution failed - show error and redirect to history
+      setLastExecutionError('Execution failed. Check the History tab for details.');
+      setActiveTab('history');
+    } else {
+      // Success but no consensus
+      setLastExecutionError('Execution completed but consensus was not reached. Review needed.');
     }
   };
 
@@ -394,6 +404,12 @@ function TaskExecutionContent() {
                 ) : (
                   <Card>
                     <CardContent className="p-6 text-center">
+                      {lastExecutionError && (
+                        <div className="mb-4 p-3 bg-orange-50 border border-orange-200 rounded-lg text-orange-700 text-sm">
+                          <AlertTriangle className="w-4 h-4 inline mr-2" />
+                          {lastExecutionError}
+                        </div>
+                      )}
                       <Bot className="w-12 h-12 text-purple-300 mx-auto mb-4" />
                       <h3 className="font-semibold text-gray-900 mb-2">Ready to Execute</h3>
                       <p className="text-gray-600 mb-4">
