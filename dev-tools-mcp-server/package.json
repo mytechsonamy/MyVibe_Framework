@@ -10,11 +10,18 @@
     "dev": "tsc --watch",
     "inspect": "npx @modelcontextprotocol/inspector node dist/index.js"
   },
-  "keywords": ["mcp", "dev-tools", "git", "file-management", "sdlc"],
+  "keywords": [
+    "mcp",
+    "dev-tools",
+    "git",
+    "file-management",
+    "sdlc"
+  ],
   "author": "Mustafa Yıldırım",
   "license": "MIT",
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.0.0",
+    "dotenv": "^17.2.3",
     "simple-git": "^3.27.0",
     "zod": "^3.23.8"
   },

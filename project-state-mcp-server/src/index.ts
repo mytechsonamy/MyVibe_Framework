@@ -1,3 +1,6 @@
+// Load environment variables from .env file
+import 'dotenv/config';
+
 import { initLogger } from './services/logger.js';
 const logger = initLogger('project-state');
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";

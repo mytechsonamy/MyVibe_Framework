@@ -10,11 +10,18 @@
     "dev": "tsc --watch",
     "inspect": "npx @modelcontextprotocol/inspector node dist/index.js"
   },
-  "keywords": ["mcp", "sdlc", "orchestrator", "workflow", "automation"],
+  "keywords": [
+    "mcp",
+    "sdlc",
+    "orchestrator",
+    "workflow",
+    "automation"
+  ],
   "author": "Mustafa Yıldırım",
   "license": "MIT",
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.0.0",
+    "dotenv": "^17.2.3",
     "zod": "^3.23.8"
   },
   "devDependencies": {
