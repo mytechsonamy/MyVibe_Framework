@@ -29,7 +29,7 @@ interface Artifact {
   updatedAt: string;
 }
 
-function RightPanel({ artifact }: { artifact?: Artifact }) {
+function RightPanel({ artifact, projectId }: { artifact?: Artifact; projectId?: string }) {
   return (
     <div className="space-y-6">
       {/* Artifact Info */}
@@ -71,9 +71,9 @@ function RightPanel({ artifact }: { artifact?: Artifact }) {
         <div className="space-y-2 text-sm">
           <p className="text-gray-500">View related project artifacts:</p>
           <div className="space-y-1">
-            <Link href="#" className="block text-blue-600 hover:underline">Requirements Document</Link>
-            <Link href="#" className="block text-blue-600 hover:underline">API Contracts</Link>
-            <Link href="#" className="block text-blue-600 hover:underline">Data Model</Link>
+            <Link href={`/requirements?projectId=${projectId}`} className="block text-blue-600 hover:underline">Requirements Document</Link>
+            <Link href={`/planning?projectId=${projectId}`} className="block text-blue-600 hover:underline">API Contracts</Link>
+            <Link href={`/planning?projectId=${projectId}`} className="block text-blue-600 hover:underline">Data Model</Link>
           </div>
         </div>
       </div>
@@ -129,7 +129,7 @@ function ArchitectureContent() {
     <AppLayout
       title="Architecture Design"
       subtitle="System architecture and design decisions"
-      rightPanel={<RightPanel artifact={artifact || undefined} />}
+      rightPanel={<RightPanel artifact={artifact || undefined} projectId={projectId || undefined} />}
     >
       <div className="space-y-6">
         {/* Back Button */}

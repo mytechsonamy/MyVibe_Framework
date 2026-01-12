@@ -185,6 +185,49 @@ function CodeContent() {
   const [fileContent, setFileContent] = useState<string | null>(null);
   const [selectedTask, setSelectedTask] = useState<Task | null>(null);
 
+  // Convert flat file list to tree structure
+  const buildFileTree = (paths: string[]): FileEntry[] => {
+    const root: FileEntry[] = [];
+    const dirMap = new Map<string, FileEntry>();
+
+    // Sort paths to ensure directories come before their contents
+    const sortedPaths = [...paths].sort();
+
+    for (const filePath of sortedPaths) {
+      const isDirectory = filePath.endsWith('/');
+      const cleanPath = isDirectory ? filePath.slice(0, -1) : filePath;
+      const parts = cleanPath.split('/');
+      const name = parts[parts.length - 1];
+
+      const entry: FileEntry = {
+        name,
+        path: cleanPath,
+        type: isDirectory ? 'directory' : 'file',
+        children: isDirectory ? [] : undefined,
+      };
+
+      if (parts.length === 1) {
+        // Root level entry
+        root.push(entry);
+        if (isDirectory) {
+          dirMap.set(cleanPath, entry);
+        }
+      } else {
+        // Find parent directory
+        const parentPath = parts.slice(0, -1).join('/');
+        const parent = dirMap.get(parentPath);
+        if (parent && parent.children) {
+          parent.children.push(entry);
+          if (isDirectory) {
+            dirMap.set(cleanPath, entry);
+          }
+        }
+      }
+    }
+
+    return root;
+  };
+
   const fetchData = async () => {
     if (!projectId) {
       setLoading(false);
@@ -196,7 +239,8 @@ function CodeContent() {
       const filesRes = await fetch(`/api/workspace?projectId=${projectId}&action=list`);
       if (filesRes.ok) {
         const filesData = await filesRes.json();
-        setFiles(filesData.files || []);
+        const fileTree = buildFileTree(filesData.files || []);
+        setFiles(fileTree);
       }
 
       // Fetch completed tasks

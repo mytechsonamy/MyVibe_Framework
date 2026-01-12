@@ -31,7 +31,15 @@ interface Artifact {
   updatedAt: string;
 }
 
-function RightPanel({ artifacts }: { artifacts: Record<string, Artifact | null> }) {
+function RightPanel({
+  artifacts,
+  activeTab,
+  onTabChange
+}: {
+  artifacts: Record<string, Artifact | null>;
+  activeTab: string;
+  onTabChange: (tab: string) => void;
+}) {
   return (
     <div className="space-y-6">
       <div>
@@ -41,7 +49,10 @@ function RightPanel({ artifacts }: { artifacts: Record<string, Artifact | null> 
         </div>
         <div className="space-y-2">
           {artifacts.epicBreakdown && (
-            <Card className="bg-purple-50 border-purple-100">
+            <Card
+              className={`bg-purple-50 border-purple-100 cursor-pointer transition-all hover:shadow-md ${activeTab === 'epic' ? 'ring-2 ring-purple-500' : ''}`}
+              onClick={() => onTabChange('epic')}
+            >
               <CardContent className="p-3 text-sm">
                 <div className="flex justify-between items-center">
                   <span className="text-purple-700">Epic Breakdown</span>
@@ -51,7 +62,10 @@ function RightPanel({ artifacts }: { artifacts: Record<string, Artifact | null> 
             </Card>
           )}
           {artifacts.taskList && (
-            <Card className="bg-indigo-50 border-indigo-100">
+            <Card
+              className={`bg-indigo-50 border-indigo-100 cursor-pointer transition-all hover:shadow-md ${activeTab === 'tasks' ? 'ring-2 ring-indigo-500' : ''}`}
+              onClick={() => onTabChange('tasks')}
+            >
               <CardContent className="p-3 text-sm">
                 <div className="flex justify-between items-center">
                   <span className="text-indigo-700">Task List</span>
@@ -61,7 +75,10 @@ function RightPanel({ artifacts }: { artifacts: Record<string, Artifact | null> 
             </Card>
           )}
           {artifacts.apiContracts && (
-            <Card className="bg-cyan-50 border-cyan-100">
+            <Card
+              className={`bg-cyan-50 border-cyan-100 cursor-pointer transition-all hover:shadow-md ${activeTab === 'api' ? 'ring-2 ring-cyan-500' : ''}`}
+              onClick={() => onTabChange('api')}
+            >
               <CardContent className="p-3 text-sm">
                 <div className="flex justify-between items-center">
                   <span className="text-cyan-700">API Contracts</span>
@@ -71,7 +88,10 @@ function RightPanel({ artifacts }: { artifacts: Record<string, Artifact | null> 
             </Card>
           )}
           {artifacts.dataModel && (
-            <Card className="bg-pink-50 border-pink-100">
+            <Card
+              className={`bg-pink-50 border-pink-100 cursor-pointer transition-all hover:shadow-md ${activeTab === 'data' ? 'ring-2 ring-pink-500' : ''}`}
+              onClick={() => onTabChange('data')}
+            >
               <CardContent className="p-3 text-sm">
                 <div className="flex justify-between items-center">
                   <span className="text-pink-700">Data Model</span>
@@ -182,7 +202,7 @@ function PlanningContent() {
     <AppLayout
       title="Planning"
       subtitle="Epic breakdown, tasks, and API contracts"
-      rightPanel={<RightPanel artifacts={artifacts} />}
+      rightPanel={<RightPanel artifacts={artifacts} activeTab={activeTab} onTabChange={setActiveTab} />}
     >
       <div className="space-y-6">
         <div className="flex items-center justify-between">
