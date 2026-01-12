@@ -121,6 +121,7 @@ function TaskExecutionContent() {
   const [selectedExecutionId, setSelectedExecutionId] = useState<string | null>(null);
   const [projectName, setProjectName] = useState<string>('');
   const [lastExecutionError, setLastExecutionError] = useState<string | null>(null);
+  const [showManualCompleteConfirm, setShowManualCompleteConfirm] = useState(false);
 
   // Fetch task details
   const fetchTask = async () => {
@@ -355,14 +356,42 @@ function TaskExecutionContent() {
                     <Bot className="w-4 h-4" />
                     Execute with AI
                   </Button>
-                  <Button
-                    variant="outline"
-                    className="gap-2"
-                    onClick={handleCompleteTask}
-                  >
-                    <Check className="w-4 h-4" />
-                    Complete Manually
-                  </Button>
+                  {!showManualCompleteConfirm ? (
+                    <Button
+                      variant="outline"
+                      className="gap-2"
+                      onClick={() => setShowManualCompleteConfirm(true)}
+                    >
+                      <Check className="w-4 h-4" />
+                      Complete Manually
+                    </Button>
+                  ) : (
+                    <div className="flex items-center gap-2 p-3 bg-orange-50 border border-orange-200 rounded-lg">
+                      <AlertTriangle className="w-5 h-5 text-orange-500 flex-shrink-0" />
+                      <span className="text-sm text-orange-700">
+                        Complete without AI consensus?
+                      </span>
+                      <Button
+                        size="sm"
+                        variant="destructive"
+                        className="gap-1"
+                        onClick={() => {
+                          handleCompleteTask();
+                          setShowManualCompleteConfirm(false);
+                        }}
+                      >
+                        <Check className="w-3 h-3" />
+                        Yes
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setShowManualCompleteConfirm(false)}
+                      >
+                        Cancel
+                      </Button>
+                    </div>
+                  )}
                 </>
               )}
               {task.status === 'COMPLETED' && (
