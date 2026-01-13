@@ -30,6 +30,8 @@ import {
   MessageSquare,
   FileCode,
   History,
+  RotateCcw,
+  Square,
 } from 'lucide-react';
 
 interface Task {
@@ -127,6 +129,17 @@ function TaskExecutionContent() {
   const [maxIterations, setMaxIterations] = useState(5);
   const [showHumanApproval, setShowHumanApproval] = useState(false);
   const [humanApprovalFeedback, setHumanApprovalFeedback] = useState('');
+  const [latestReviewSummary, setLatestReviewSummary] = useState<{
+    codeGeneration?: string;
+    chatgptReview?: string;
+    geminiChallenge?: string;
+    chatgptApproved?: boolean;
+    geminiApproved?: boolean;
+    consensusResult?: string;
+  } | null>(null);
+  const [autoExecuteMode, setAutoExecuteMode] = useState(false);
+  // Unique key for each execution session - prevents duplicate executions on re-render
+  const [executionKey, setExecutionKey] = useState<string>('');
 
   // Fetch task details
   const fetchTask = async () => {
@@ -157,8 +170,9 @@ function TaskExecutionContent() {
   };
 
   // Check for running executions and iteration count
-  const checkRunningExecutions = async () => {
-    if (!taskId) return;
+  // Returns the current iteration count for immediate use (avoids state async issues)
+  const checkRunningExecutions = async (): Promise<number> => {
+    if (!taskId) return 0;
     try {
       const res = await fetch(`/api/ai/executions?taskId=${taskId}&limit=50`);
       if (res.ok) {
@@ -169,9 +183,12 @@ function TaskExecutionContent() {
         );
         setRunningExecutionId(running?.id || null);
 
-        // Count completed/failed executions (iterations)
+        // Count iterations with actual feedback (same logic as backend)
+        // Only count executions that have chatgptReview or geminiChallenge
         const iterationCount = executions.filter(
-          (e: { status: string }) => e.status === 'COMPLETED' || e.status === 'FAILED'
+          (e: { status: string; chatgptReview?: string; geminiChallenge?: string }) =>
+            (e.status === 'COMPLETED' || e.status === 'FAILED') &&
+            (e.chatgptReview || e.geminiChallenge)
         ).length;
         setExecutionCount(iterationCount);
 
@@ -180,10 +197,76 @@ function TaskExecutionContent() {
           (e: { status: string; consensusReached?: boolean }) =>
             e.status === 'COMPLETED' && e.consensusReached === true
         );
-        setShowHumanApproval(iterationCount >= maxIterations && !hasConsensus);
+        const shouldShowApproval = iterationCount >= maxIterations && !hasConsensus;
+        setShowHumanApproval(shouldShowApproval);
+
+        // If showing human approval, fetch the latest execution's review data
+        if (shouldShowApproval && executions.length > 0) {
+          // Get the most recent completed execution
+          const latestExecution = executions.find(
+            (e: { status: string }) => e.status === 'COMPLETED' || e.status === 'FAILED'
+          );
+          if (latestExecution) {
+            // Fetch detailed execution data
+            const detailRes = await fetch(`/api/ai/executions?executionId=${latestExecution.id}`);
+            if (detailRes.ok) {
+              const detailData = await detailRes.json();
+              const execution = detailData.execution;
+              if (execution) {
+                // Extract data from steps if execution-level fields are empty
+                const steps = execution.steps || [];
+                const codeGenStep = steps.find((s: { stepName: string }) => s.stepName === 'Code Generation');
+                const chatgptStep = steps.find((s: { stepName: string }) => s.stepName === 'ChatGPT Review');
+                const geminiStep = steps.find((s: { stepName: string }) => s.stepName === 'Gemini Challenge');
+                const consensusStep = steps.find((s: { stepName: string }) => s.stepName === 'Consensus Check');
+
+                // Parse approval status from step outputs if not set at execution level
+                let chatgptApproved = execution.chatgptApproved;
+                let geminiApproved = execution.geminiApproved;
+
+                // Try to parse approval from ChatGPT step output
+                if (chatgptApproved === null && chatgptStep?.output) {
+                  try {
+                    const parsed = JSON.parse(chatgptStep.output);
+                    chatgptApproved = parsed.approved === true;
+                  } catch {
+                    // Check for text patterns
+                    chatgptApproved = chatgptStep.output.toLowerCase().includes('"approved": true') ||
+                                      chatgptStep.output.toLowerCase().includes('"approved":true');
+                  }
+                }
+
+                // Try to parse approval from Gemini step output
+                if (geminiApproved === null && geminiStep?.output) {
+                  try {
+                    const parsed = JSON.parse(geminiStep.output);
+                    geminiApproved = parsed.approved === true;
+                  } catch {
+                    // Check for text patterns
+                    geminiApproved = geminiStep.output.toLowerCase().includes('"approved": true') ||
+                                     geminiStep.output.toLowerCase().includes('"approved":true');
+                  }
+                }
+
+                setLatestReviewSummary({
+                  codeGeneration: execution.codeGeneration || codeGenStep?.output,
+                  chatgptReview: execution.chatgptReview || chatgptStep?.output,
+                  geminiChallenge: execution.geminiChallenge || geminiStep?.output,
+                  chatgptApproved: chatgptApproved ?? false,
+                  geminiApproved: geminiApproved ?? false,
+                  consensusResult: execution.consensusResult || consensusStep?.output,
+                });
+              }
+            }
+          }
+        }
+        // Return the iteration count for immediate use
+        return iterationCount;
       }
+      return 0;
     } catch (err) {
       console.error('Error checking running executions:', err);
+      return 0;
     }
   };
 
@@ -230,9 +313,28 @@ function TaskExecutionContent() {
   // Start AI execution with streaming
   const handleExecuteAI = () => {
     if (runningExecutionId) return; // Prevent starting if already running
+    // Generate a new unique key for this execution session
+    setExecutionKey(`exec-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`);
     setExecuting(true);
     setActiveTab('execution');
     setLastExecutionError(null); // Clear previous error
+  };
+
+  // Start auto-execute mode (runs until consensus or max iterations)
+  const handleAutoExecute = () => {
+    if (runningExecutionId) return;
+    // Generate a new unique key for this execution session
+    setExecutionKey(`exec-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`);
+    setAutoExecuteMode(true);
+    setExecuting(true);
+    setActiveTab('execution');
+    setLastExecutionError(`Auto-execute started. Will run until consensus or ${maxIterations} iterations.`);
+  };
+
+  // Stop auto-execute mode
+  const handleStopAutoExecute = () => {
+    setAutoExecuteMode(false);
+    setLastExecutionError('Auto-execute stopped by user.');
   };
 
   // Handle execution completion
@@ -246,9 +348,14 @@ function TaskExecutionContent() {
     setExecuting(false);
     setRunningExecutionId(null); // Clear running execution
 
+    // Always refresh execution status first and get actual count
+    // Use returned value instead of state to avoid async race conditions
+    const actualIterationCount = await checkRunningExecutions();
+
     if (result.success && result.consensus) {
       // Mark task as completed
       setLastExecutionError(null);
+      setAutoExecuteMode(false); // Stop auto-execute on success
       await fetch('/api/sdlc', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -264,11 +371,32 @@ function TaskExecutionContent() {
       // Execution failed - show error and redirect to history
       setLastExecutionError('Execution failed. Check the History tab for details.');
       setActiveTab('history');
-      // Refresh to check if execution is still stuck as running
-      await checkRunningExecutions();
+      setAutoExecuteMode(false); // Stop auto-execute on failure
     } else {
       // Success but no consensus
-      setLastExecutionError('Execution completed but consensus was not reached. Review needed.');
+      // Use the actual count from checkRunningExecutions (includes just-completed execution)
+      const currentCount = actualIterationCount;
+
+      if (autoExecuteMode && currentCount < maxIterations) {
+        // Auto-start next execution
+        setLastExecutionError(`Iteration ${currentCount}/${maxIterations} - No consensus. Starting next iteration...`);
+        // Small delay before starting next execution
+        setTimeout(() => {
+          if (autoExecuteMode) {
+            // Generate a new key for the next execution
+            setExecutionKey(`exec-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`);
+            setExecuting(true);
+            setActiveTab('execution');
+          }
+        }, 2000);
+      } else if (currentCount >= maxIterations) {
+        // Max iterations reached
+        setAutoExecuteMode(false);
+        setLastExecutionError(`Max iterations (${maxIterations}) reached without consensus. Human approval required.`);
+        setShowHumanApproval(true);
+      } else {
+        setLastExecutionError('Execution completed but consensus was not reached. Review needed.');
+      }
     }
   };
 
@@ -436,11 +564,30 @@ function TaskExecutionContent() {
                   <Button
                     className="gap-2 bg-purple-600 hover:bg-purple-700"
                     onClick={handleExecuteAI}
-                    disabled={!!runningExecutionId}
+                    disabled={!!runningExecutionId || autoExecuteMode}
                   >
                     <Bot className="w-4 h-4" />
-                    {runningExecutionId ? 'Execution Running...' : 'Execute with AI'}
+                    {runningExecutionId ? 'Execution Running...' : 'Execute Once'}
                   </Button>
+                  {!autoExecuteMode ? (
+                    <Button
+                      className="gap-2 bg-blue-600 hover:bg-blue-700"
+                      onClick={handleAutoExecute}
+                      disabled={!!runningExecutionId}
+                    >
+                      <RotateCcw className="w-4 h-4" />
+                      Auto Execute (Max {maxIterations})
+                    </Button>
+                  ) : (
+                    <Button
+                      variant="destructive"
+                      className="gap-2"
+                      onClick={handleStopAutoExecute}
+                    >
+                      <Square className="w-4 h-4" />
+                      Stop Auto Execute
+                    </Button>
+                  )}
                   {!showManualCompleteConfirm ? (
                     <Button
                       variant="outline"
@@ -507,11 +654,13 @@ function TaskExecutionContent() {
               <TabsContent value="execution" className="mt-4">
                 {executing ? (
                   <ExecutionProgress
+                    key={executionKey} // Unique key prevents duplicate executions on re-render
                     taskId={taskId}
                     taskTitle={task.title}
                     taskDescription={task.description}
                     projectId={projectId || ''}
                     projectName={projectName}
+                    maxIterations={maxIterations}
                     onComplete={handleExecutionComplete}
                     onCancel={() => setExecuting(false)}
                   />
@@ -554,21 +703,103 @@ function TaskExecutionContent() {
                         <AlertTriangle className="w-6 h-6 text-orange-500" />
                         <h3 className="font-semibold text-gray-900">Human Approval Required</h3>
                       </div>
-                      <p className="text-gray-600 mb-4">
-                        Maximum iterations ({maxIterations}) reached without AI consensus.
-                        <br />
-                        <span className="text-sm">
-                          {executionCount} execution(s) completed. Please review and decide.
-                        </span>
-                      </p>
+
+                      {/* Why approval is needed */}
+                      <div className="bg-white border border-orange-200 rounded-lg p-4 mb-4">
+                        <h4 className="font-medium text-gray-800 mb-2">Why is approval needed?</h4>
+                        <p className="text-gray-600 text-sm">
+                          After {executionCount} execution(s), the AI agents could not reach consensus on this task.
+                          Maximum iterations ({maxIterations}) reached. Your decision is required to proceed.
+                        </p>
+                      </div>
+
+                      {/* AI Review Summary */}
+                      {latestReviewSummary && (
+                        <div className="space-y-3 mb-4">
+                          <h4 className="font-medium text-gray-800">Latest Execution Results</h4>
+
+                          {/* Claude Code Generation */}
+                          {latestReviewSummary.codeGeneration && (
+                            <div className="border rounded-lg p-3 bg-purple-50 border-purple-200">
+                              <div className="flex items-center gap-2 mb-2">
+                                <Bot className="w-4 h-4 text-purple-600" />
+                                <span className="font-medium text-gray-700">Claude (Orchestrator) - Code Generation</span>
+                              </div>
+                              <pre className="text-xs text-gray-600 overflow-auto max-h-32 whitespace-pre-wrap bg-white/50 p-2 rounded">
+                                {latestReviewSummary.codeGeneration.slice(0, 800)}
+                                {latestReviewSummary.codeGeneration.length > 800 && '...'}
+                              </pre>
+                            </div>
+                          )}
+
+                          {/* ChatGPT Review */}
+                          <div className={`border rounded-lg p-3 ${latestReviewSummary.chatgptApproved ? 'bg-green-50 border-green-200' : 'bg-red-50 border-red-200'}`}>
+                            <div className="flex items-center gap-2 mb-2">
+                              <MessageSquare className="w-4 h-4" />
+                              <span className="font-medium text-gray-700">ChatGPT (Reviewer)</span>
+                              <Badge
+                                variant="outline"
+                                className={latestReviewSummary.chatgptApproved ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}
+                              >
+                                {latestReviewSummary.chatgptApproved ? 'Approved' : 'Not Approved'}
+                              </Badge>
+                            </div>
+                            {latestReviewSummary.chatgptReview ? (
+                              <pre className="text-xs text-gray-600 overflow-auto max-h-32 whitespace-pre-wrap bg-white/50 p-2 rounded">
+                                {latestReviewSummary.chatgptReview.slice(0, 800)}
+                                {latestReviewSummary.chatgptReview.length > 800 && '...'}
+                              </pre>
+                            ) : (
+                              <p className="text-xs text-gray-500 italic">No review content available</p>
+                            )}
+                          </div>
+
+                          {/* Gemini Challenge */}
+                          <div className={`border rounded-lg p-3 ${latestReviewSummary.geminiApproved ? 'bg-green-50 border-green-200' : 'bg-red-50 border-red-200'}`}>
+                            <div className="flex items-center gap-2 mb-2">
+                              <MessageSquare className="w-4 h-4" />
+                              <span className="font-medium text-gray-700">Gemini (Challenger)</span>
+                              <Badge
+                                variant="outline"
+                                className={latestReviewSummary.geminiApproved ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}
+                              >
+                                {latestReviewSummary.geminiApproved ? 'Approved' : 'Not Approved'}
+                              </Badge>
+                            </div>
+                            {latestReviewSummary.geminiChallenge ? (
+                              <pre className="text-xs text-gray-600 overflow-auto max-h-32 whitespace-pre-wrap bg-white/50 p-2 rounded">
+                                {latestReviewSummary.geminiChallenge.slice(0, 800)}
+                                {latestReviewSummary.geminiChallenge.length > 800 && '...'}
+                              </pre>
+                            ) : (
+                              <p className="text-xs text-gray-500 italic">No challenge content available</p>
+                            )}
+                          </div>
+
+                          {/* Consensus Result */}
+                          {latestReviewSummary.consensusResult && (
+                            <div className="border border-gray-200 rounded-lg p-3 bg-gray-50">
+                              <div className="flex items-center gap-2 mb-2">
+                                <AlertCircle className="w-4 h-4 text-gray-500" />
+                                <span className="font-medium text-gray-700">Consensus Summary</span>
+                              </div>
+                              <pre className="text-xs text-gray-600 overflow-auto max-h-24 whitespace-pre-wrap bg-white/50 p-2 rounded">
+                                {latestReviewSummary.consensusResult.slice(0, 500)}
+                                {latestReviewSummary.consensusResult.length > 500 && '...'}
+                              </pre>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
                       <div className="mb-4">
                         <label className="block text-sm font-medium text-gray-700 mb-2">
-                          Feedback (optional)
+                          Your Decision Feedback (optional)
                         </label>
                         <textarea
-                          className="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-500 focus:border-orange-500"
+                          className="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-500 focus:border-orange-500 bg-white"
                           rows={3}
-                          placeholder="Add your feedback or notes..."
+                          placeholder="Add your feedback or notes about why you're approving/rejecting..."
                           value={humanApprovalFeedback}
                           onChange={(e) => setHumanApprovalFeedback(e.target.value)}
                         />
@@ -586,11 +817,12 @@ function TaskExecutionContent() {
                           className="gap-2 border-orange-300 text-orange-700 hover:bg-orange-100"
                           onClick={() => {
                             setShowHumanApproval(false);
-                            // Allow more iterations
+                            // Increase max iterations to allow more tries
+                            setMaxIterations((prev) => prev + 5);
                           }}
                         >
                           <Bot className="w-4 h-4" />
-                          Try More Iterations
+                          Try More Iterations (+5)
                         </Button>
                         <Button
                           variant="destructive"

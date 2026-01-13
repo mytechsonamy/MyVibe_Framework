@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -31,6 +31,7 @@ interface ExecutionProgressProps {
   taskDescription: string;
   projectId: string;
   projectName?: string;
+  maxIterations?: number; // Override max iterations (for "Try More Iterations" flow)
   onComplete?: (result: {
     success: boolean;
     executionId?: string;
@@ -61,6 +62,7 @@ export function ExecutionProgress({
   taskDescription,
   projectId,
   projectName,
+  maxIterations: maxIterationsProp,
   onComplete,
   onCancel,
 }: ExecutionProgressProps) {
@@ -69,6 +71,12 @@ export function ExecutionProgress({
   const [error, setError] = useState<string | null>(null);
   const [expandedSteps, setExpandedSteps] = useState<Set<number>>(new Set());
   const [executionId, setExecutionId] = useState<string | null>(null);
+  const [currentIteration, setCurrentIteration] = useState<number>(1);
+  const [maxIterations, setMaxIterations] = useState<number>(5);
+  const [iterationMessage, setIterationMessage] = useState<string | null>(null);
+
+  // Ref to prevent multiple executions from starting
+  const executionStartedRef = useRef(false);
 
   const toggleStepExpanded = (stepNumber: number) => {
     setExpandedSteps((prev) => {
@@ -83,6 +91,13 @@ export function ExecutionProgress({
   };
 
   const startExecution = useCallback(async () => {
+    // Prevent multiple executions from starting
+    if (executionStartedRef.current) {
+      console.warn('Execution already started, ignoring duplicate call');
+      return;
+    }
+    executionStartedRef.current = true;
+
     setIsRunning(true);
     setError(null);
     setSteps(INITIAL_STEPS);
@@ -104,6 +119,7 @@ export function ExecutionProgress({
           taskDescription,
           projectId,
           projectName,
+          maxIterations: maxIterationsProp, // Override max iterations if provided
         }),
         signal: controller.signal,
       });
@@ -129,6 +145,8 @@ export function ExecutionProgress({
           if (!streamCompleted) {
             console.warn('Stream ended without completion event');
             setError('Connection closed unexpectedly. Check execution history for status.');
+            // Notify parent that execution ended (even if not cleanly)
+            onComplete?.({ success: false });
           }
           break;
         }
@@ -164,7 +182,7 @@ export function ExecutionProgress({
       // Always set isRunning to false when done
       setIsRunning(false);
     }
-  }, [taskId, taskTitle, taskDescription, projectId, projectName, onComplete]);
+  }, [taskId, taskTitle, taskDescription, projectId, projectName, maxIterationsProp, onComplete]);
 
   const handleEvent = (event: {
     type: string;
@@ -176,8 +194,17 @@ export function ExecutionProgress({
     consensus?: boolean;
     chatgptApproved?: boolean;
     geminiApproved?: boolean;
+    iteration?: number;
+    maxIterations?: number;
+    requiresHumanApproval?: boolean;
   }) => {
     switch (event.type) {
+      case 'iteration_start':
+        if (event.iteration) setCurrentIteration(event.iteration);
+        if (event.maxIterations) setMaxIterations(event.maxIterations);
+        if (event.output) setIterationMessage(event.output);
+        break;
+
       case 'step_start':
         setSteps((prev) =>
           prev.map((s) =>
@@ -235,9 +262,12 @@ export function ExecutionProgress({
   };
 
   useEffect(() => {
-    // Auto-start execution
+    // Auto-start execution on mount (only once due to ref guard)
     startExecution();
-  }, [startExecution]);
+    // Note: No cleanup - we don't want to reset the ref on unmount
+    // because that would allow duplicate executions on remount
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []); // Empty deps - only run once on mount
 
   const getStepIcon = (step: ExecutionStep) => {
     switch (step.status) {
@@ -276,12 +306,25 @@ export function ExecutionProgress({
             {isRunning && <Loader2 className="w-5 h-5 animate-spin text-blue-500" />}
             Execution Progress
           </CardTitle>
-          {executionId && (
-            <Badge variant="secondary" className="text-xs">
-              ID: {executionId.slice(0, 8)}...
+          <div className="flex items-center gap-2">
+            <Badge
+              variant={currentIteration > 1 ? "default" : "secondary"}
+              className={`text-xs ${currentIteration > 1 ? 'bg-orange-500' : ''}`}
+            >
+              Iteration {currentIteration}/{maxIterations}
             </Badge>
-          )}
+            {executionId && (
+              <Badge variant="secondary" className="text-xs">
+                ID: {executionId.slice(0, 8)}...
+              </Badge>
+            )}
+          </div>
         </div>
+        {iterationMessage && currentIteration > 1 && (
+          <div className="mt-2 p-2 bg-orange-50 border border-orange-200 rounded-lg text-orange-700 text-sm">
+            🔄 {iterationMessage}
+          </div>
+        )}
         <div className="mt-2">
           <div className="flex justify-between text-sm text-gray-500 mb-1">
             <span>{completedSteps} of {steps.length} steps</span>
