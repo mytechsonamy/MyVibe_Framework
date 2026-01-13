@@ -8,6 +8,7 @@ import { z } from "zod";
 
 import { invokeChatGPT, chatGPTReview } from "./services/openai-client.js";
 import { invokeGemini, geminiChallenge } from "./services/google-client.js";
+import { invokeClaude, claudeGenerateCode } from "./services/anthropic-client.js";
 import {
   AIRole,
   ConsensusStatus,
@@ -21,6 +22,8 @@ import { ARTIFACT_REVIEW_CONTEXT } from "./constants.js";
 import {
   InvokeChatGPTSchema,
   InvokeGeminiSchema,
+  InvokeClaudeSchema,
+  ClaudeGenerateCodeSchema,
   ReviewArtifactSchema,
   ChallengeArtifactSchema,
   CheckConsensusSchema
@@ -38,6 +41,18 @@ const ExtendedChatGPTSchema = InvokeChatGPTSchema.extend({
 });
 
 const ExtendedGeminiSchema = InvokeGeminiSchema.extend({
+  projectId: z.string().optional().describe("Project ID for token tracking"),
+  projectName: z.string().optional().describe("Project name for token tracking"),
+  phase: z.string().optional().describe("Current SDLC phase for logging")
+});
+
+const ExtendedClaudeSchema = InvokeClaudeSchema.extend({
+  projectId: z.string().optional().describe("Project ID for token tracking"),
+  projectName: z.string().optional().describe("Project name for token tracking"),
+  phase: z.string().optional().describe("Current SDLC phase for logging")
+});
+
+const ExtendedGenerateCodeSchema = ClaudeGenerateCodeSchema.extend({
   projectId: z.string().optional().describe("Project ID for token tracking"),
   projectName: z.string().optional().describe("Project name for token tracking"),
   phase: z.string().optional().describe("Current SDLC phase for logging")
@@ -230,6 +245,377 @@ server.tool(
         false,
         undefined,
         'gemini-3-flash',
+        errorMessage
+      );
+
+      return {
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify({
+              success: false,
+              error: errorMessage
+            }, null, 2)
+          }
+        ],
+        isError: true
+      };
+    }
+  }
+);
+
+// ============================================================================
+// TOOL: ai_invoke_claude
+// ============================================================================
+server.tool(
+  "ai_invoke_claude",
+  "Send a prompt to Claude (Anthropic) with a specific role context. Claude is the primary code generator in the SDLC workflow. Use this for code generation, architecture analysis, and development tasks.",
+  ExtendedClaudeSchema.shape,
+  async (params) => {
+    const startTime = Date.now();
+    try {
+      const { prompt, role, context, temperature, maxTokens, projectId, projectName, phase } = params;
+
+      const response = await invokeClaude(prompt, {
+        role: role as AIRole,
+        context,
+        temperature,
+        maxTokens
+      });
+
+      // Always log token usage (use 'unknown' for missing project context)
+      if (response.tokensUsed) {
+        const tokens: TokenUsage = {
+          promptTokens: response.tokensUsed.prompt,
+          completionTokens: response.tokensUsed.completion,
+          totalTokens: response.tokensUsed.total
+        };
+        logger.logAIInvocation(
+          projectId || 'unknown',
+          projectName || 'unknown',
+          'claude',
+          phase || 'unknown',
+          'generate',
+          role as string,
+          tokens,
+          Date.now() - startTime,
+          true,
+          response.approved,
+          'claude-sonnet-4'
+        );
+      }
+
+      return {
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify({
+              success: true,
+              provider: response.provider,
+              role: response.role,
+              approved: response.approved,
+              response: response.content,
+              feedback: response.feedback,
+              tokensUsed: response.tokensUsed,
+              timestamp: response.timestamp
+            }, null, 2)
+          }
+        ]
+      };
+    } catch (error) {
+      const errorMessage = error instanceof Error ? error.message : "Unknown error";
+
+      // Always log errors
+      const { projectId, projectName, phase, role } = params;
+      logger.logAIInvocation(
+        projectId || 'unknown',
+        projectName || 'unknown',
+        'claude',
+        phase || 'unknown',
+        'generate',
+        role as string,
+        null,
+        Date.now() - startTime,
+        false,
+        undefined,
+        'claude-sonnet-4',
+        errorMessage
+      );
+
+      return {
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify({
+              success: false,
+              error: errorMessage
+            }, null, 2)
+          }
+        ],
+        isError: true
+      };
+    }
+  }
+);
+
+// ============================================================================
+// TOOL: ai_generate_code
+// ============================================================================
+
+// Check if Claude API is enabled (default: false to save costs)
+const isClaudeApiEnabled = process.env.CLAUDE_API_ENABLED === 'true';
+
+server.tool(
+  "ai_generate_code",
+  "Generate production-ready code using Claude for a specific task. Returns structured JSON with files to create/modify. This is the primary code generation tool in the SDLC workflow. Note: When CLAUDE_API_ENABLED=false, returns a placeholder for manual development via Claude CLI.",
+  ExtendedGenerateCodeSchema.shape,
+  async (params) => {
+    const startTime = Date.now();
+    try {
+      const { taskTitle, taskDescription, context, previousFeedback, projectId, projectName, phase } = params;
+
+      // If Claude API is disabled, return placeholder for manual development
+      if (!isClaudeApiEnabled) {
+        console.error('[ai_generate_code] Claude API disabled - returning manual development placeholder');
+
+        const manualDevMessage = `## Manual Development Required
+
+**Task:** ${taskTitle}
+
+**Description:**
+${taskDescription}
+
+${context ? `**Context:**\n${context}\n` : ''}
+${previousFeedback ? `**Previous Feedback to Address:**\n${previousFeedback}\n` : ''}
+
+---
+
+⚠️ **Claude API is disabled** to reduce costs (~$0.50/generation).
+
+Please develop this task manually using Claude CLI:
+1. Open Claude CLI in the project directory
+2. Share this task description with Claude
+3. Implement the code directly in the repository
+4. Mark the task as complete in the UI when done
+
+The ChatGPT review and Gemini challenge will still run on your code once submitted.`;
+
+        return {
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                success: true,
+                provider: 'manual',
+                role: 'developer',
+                generatedFiles: [],
+                summary: 'Manual development required - Claude API disabled',
+                rawResponse: manualDevMessage,
+                manualDevelopment: true,
+                timestamp: new Date().toISOString()
+              }, null, 2)
+            }
+          ]
+        };
+      }
+
+      const response = await claudeGenerateCode(taskTitle, taskDescription, context, previousFeedback);
+
+      // Always log token usage (use 'unknown' for missing project context)
+      if (response.tokensUsed) {
+        const tokens: TokenUsage = {
+          promptTokens: response.tokensUsed.prompt,
+          completionTokens: response.tokensUsed.completion,
+          totalTokens: response.tokensUsed.total
+        };
+        logger.logAIInvocation(
+          projectId || 'unknown',
+          projectName || 'unknown',
+          'claude',
+          phase || 'development',
+          'generate',
+          'developer',
+          tokens,
+          Date.now() - startTime,
+          true,
+          response.approved,
+          'claude-sonnet-4'
+        );
+      }
+
+      // Try to parse the generated files from the response
+      let generatedFiles: any[] = [];
+      let summary = "";
+      let testCommands: string[] = [];
+
+      // Helper to extract individual file blocks from potentially malformed JSON
+      function extractFilesFromPartialJson(jsonStr: string): any[] {
+        const files: any[] = [];
+
+        // Find all "path" occurrences to identify file boundaries
+        const pathMatches = [...jsonStr.matchAll(/"path"\s*:\s*"([^"]+)"/g)];
+        console.error(`[ai_generate_code] Found ${pathMatches.length} path matches`);
+
+        for (let i = 0; i < pathMatches.length; i++) {
+          const pathMatch = pathMatches[i];
+          const path = pathMatch[1];
+          const startIdx = pathMatch.index!;
+
+          // Find the boundary for this file entry (next path or end)
+          const endIdx = i < pathMatches.length - 1 ? pathMatches[i + 1].index! : jsonStr.length;
+          const fileSection = jsonStr.substring(startIdx, endIdx);
+
+          // Extract action
+          const actionMatch = fileSection.match(/"action"\s*:\s*"(create|modify)"/);
+          const action = actionMatch ? actionMatch[1] : 'create';
+
+          // Extract content - find the content field and extract the string value
+          // Handle both escaped and multiline content
+          let content = '';
+          const contentStart = fileSection.indexOf('"content"');
+          if (contentStart !== -1) {
+            // Find the colon and opening quote
+            const colonIdx = fileSection.indexOf(':', contentStart + 9);
+            if (colonIdx !== -1) {
+              // Find the opening quote after colon
+              const openQuoteIdx = fileSection.indexOf('"', colonIdx + 1);
+              if (openQuoteIdx !== -1) {
+                // Find the closing quote - scan for unescaped quote
+                let closeQuoteIdx = openQuoteIdx + 1;
+                let foundClose = false;
+                while (closeQuoteIdx < fileSection.length) {
+                  if (fileSection[closeQuoteIdx] === '"') {
+                    // Check if escaped
+                    let backslashCount = 0;
+                    let checkIdx = closeQuoteIdx - 1;
+                    while (checkIdx >= openQuoteIdx + 1 && fileSection[checkIdx] === '\\') {
+                      backslashCount++;
+                      checkIdx--;
+                    }
+                    // Quote is escaped only if odd number of backslashes precede it
+                    if (backslashCount % 2 === 0) {
+                      foundClose = true;
+                      break;
+                    }
+                  }
+                  closeQuoteIdx++;
+                }
+
+                if (foundClose) {
+                  const rawContent = fileSection.substring(openQuoteIdx + 1, closeQuoteIdx);
+                  // Unescape the content
+                  content = rawContent
+                    .replace(/\\n/g, '\n')
+                    .replace(/\\t/g, '\t')
+                    .replace(/\\r/g, '\r')
+                    .replace(/\\"/g, '"')
+                    .replace(/\\\\/g, '\\');
+                } else {
+                  // Content was truncated - extract what we have
+                  const rawContent = fileSection.substring(openQuoteIdx + 1);
+                  content = rawContent
+                    .replace(/\\n/g, '\n')
+                    .replace(/\\t/g, '\t')
+                    .replace(/\\r/g, '\r')
+                    .replace(/\\"/g, '"')
+                    .replace(/\\\\/g, '\\');
+                  console.error(`[ai_generate_code] Content truncated for ${path}, extracted ${content.length} chars`);
+                }
+              }
+            }
+          }
+
+          if (path && content.length > 0) {
+            files.push({ path, action, content });
+            console.error(`[ai_generate_code] Extracted file: ${path} (${content.length} chars)`);
+          }
+        }
+
+        return files;
+      }
+
+      try {
+        // Extract JSON from response content - look for the JSON code block
+        const jsonMatch = response.content.match(/```json\s*([\s\S]*?)\s*```/);
+        if (jsonMatch) {
+          const jsonStr = jsonMatch[1];
+          console.error(`[ai_generate_code] Found JSON block, length: ${jsonStr.length}`);
+          try {
+            // First try direct parse
+            const parsed = JSON.parse(jsonStr);
+            generatedFiles = parsed.files || [];
+            summary = parsed.summary || "";
+            testCommands = parsed.testCommands || [];
+            console.error(`[ai_generate_code] Parsed ${generatedFiles.length} files from JSON`);
+          } catch (jsonError) {
+            console.error(`[ai_generate_code] JSON parse failed: ${jsonError}`);
+
+            // Try to extract files from partial/malformed JSON
+            console.error(`[ai_generate_code] Attempting partial file extraction...`);
+            const extractedFiles = extractFilesFromPartialJson(jsonStr);
+            if (extractedFiles.length > 0) {
+              generatedFiles = extractedFiles;
+              console.error(`[ai_generate_code] Extracted ${generatedFiles.length} files from partial JSON`);
+            } else {
+              console.error(`[ai_generate_code] No files could be extracted`);
+            }
+
+            // Try to extract summary
+            const summaryMatch = jsonStr.match(/"summary"\s*:\s*"([^"]+)"/);
+            if (summaryMatch) {
+              summary = summaryMatch[1];
+            }
+          }
+        } else {
+          console.error(`[ai_generate_code] No JSON block found in response (length: ${response.content.length})`);
+
+          // Try to extract files from the raw response
+          const extractedFiles = extractFilesFromPartialJson(response.content);
+          if (extractedFiles.length > 0) {
+            generatedFiles = extractedFiles;
+            console.error(`[ai_generate_code] Extracted ${generatedFiles.length} files from raw response`);
+          }
+        }
+      } catch (parseError) {
+        console.error(`[ai_generate_code] Parse error: ${parseError}`);
+      }
+
+      return {
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify({
+              success: true,
+              provider: response.provider,
+              role: response.role,
+              generatedFiles,
+              summary,
+              testCommands,
+              rawResponse: response.content,
+              feedback: response.feedback,
+              tokensUsed: response.tokensUsed,
+              timestamp: response.timestamp
+            }, null, 2)
+          }
+        ]
+      };
+    } catch (error) {
+      const errorMessage = error instanceof Error ? error.message : "Unknown error";
+
+      // Always log errors
+      const { projectId, projectName, phase } = params;
+      logger.logAIInvocation(
+        projectId || 'unknown',
+        projectName || 'unknown',
+        'claude',
+        phase || 'development',
+        'generate',
+        'developer',
+        null,
+        Date.now() - startTime,
+        false,
+        undefined,
+        'claude-sonnet-4',
         errorMessage
       );
 
@@ -1794,7 +2180,7 @@ server.tool(
 // ============================================================================
 async function main() {
   // Validate required environment variables
-  const requiredEnvVars = ["OPENAI_API_KEY", "GOOGLE_API_KEY"];
+  const requiredEnvVars = ["OPENAI_API_KEY", "GOOGLE_API_KEY", "ANTHROPIC_API_KEY"];
   const missingVars = requiredEnvVars.filter(v => !process.env[v]);
 
   if (missingVars.length > 0) {
@@ -1808,7 +2194,8 @@ async function main() {
 
   console.error("AI Gateway MCP Server started successfully");
   console.error("Available tools:");
-  console.error("  - Basic: ai_invoke_chatgpt, ai_invoke_gemini, ai_review_artifact, ai_challenge_artifact, ai_check_consensus, ai_negotiate");
+  console.error("  - Claude: ai_invoke_claude, ai_generate_code");
+  console.error("  - ChatGPT/Gemini: ai_invoke_chatgpt, ai_invoke_gemini, ai_review_artifact, ai_challenge_artifact, ai_check_consensus, ai_negotiate");
   console.error("  - Multi-Level Consensus: ai_decision_consensus, ai_change_consensus, ai_artifact_consensus, ai_integration_consensus");
   console.error("  - Session Management: ai_get_consensus_session, ai_list_consensus_sessions");
   console.error("  - Semantic Search: ai_store_embedding, ai_search_embeddings, ai_find_similar_decisions, ai_embed_decision, ai_embed_artifact, ai_generate_embedding");
