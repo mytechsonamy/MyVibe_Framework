@@ -590,9 +590,16 @@ server.tool(
         },
 
         // Development phase - check for pending tasks
+        // IMPORTANT: DEVELOPMENT uses task-level executions, NOT phase iterations
         "DEVELOPMENT_TASKS": {
           condition: "phaseState.type === 'DEVELOPMENT' && phaseState.tasks.pending > 0",
           action: "EXECUTE_DEVELOPMENT",
+          iterationModel: {
+            type: "TASK_EXECUTION",
+            description: "Each task has its own execution iterations. Phase iteration counter is NOT used.",
+            maxExecutionsPerTask: 10,
+            consensusRequired: true
+          },
           steps: [
             {
               step: 1,
@@ -603,6 +610,20 @@ server.tool(
             },
             {
               step: 2,
+              tool: "mcp__project-state__state_update_task",
+              params: { taskId: "{{pendingTasks[0].id}}", status: "IN_PROGRESS" },
+              description: "Mark task as IN_PROGRESS"
+            },
+            {
+              step: 3,
+              tool: "mcp__project-state__state_create_execution",
+              params: { taskId: "{{pendingTasks[0].id}}" },
+              description: "Create execution record for this task iteration",
+              storeResultAs: "execution",
+              note: "This tracks the iteration at TASK level, not PHASE level"
+            },
+            {
+              step: 4,
               condition: "pendingTasks.length > 0",
               description: "Get agent context for the task's assigned agent type",
               tool: "mcp__sdlc-orchestrator__sdlc_get_agent_context",
@@ -615,17 +636,68 @@ server.tool(
               note: "This provides the agent's system prompt and instructions"
             },
             {
-              step: 3,
+              step: 5,
               description: "Execute the task using the agent's system prompt as context",
-              action: "Apply agentContext.systemPrompt when implementing the task"
+              action: "Apply agentContext.systemPrompt when implementing the task",
+              substeps: [
+                "5a. Update execution step: Code Generation (state_update_execution_step)",
+                "5b. Write code to workspace (dev_file_write)",
+                "5c. Update execution step: completed"
+              ]
             },
             {
-              step: 4,
+              step: 6,
+              description: "Run AI review cycle on generated code",
+              tool: "mcp__ai-gateway__ai_review_artifact",
+              params: {
+                projectId,
+                artifactType: "code",
+                artifact: "{{generatedCode}}",
+                taskTitle: "{{pendingTasks[0].title}}"
+              },
+              storeResultAs: "chatgptReview"
+            },
+            {
+              step: 7,
+              tool: "mcp__ai-gateway__ai_challenge_artifact",
+              params: {
+                projectId,
+                artifactType: "code",
+                artifact: "{{generatedCode}}",
+                taskTitle: "{{pendingTasks[0].title}}"
+              },
+              storeResultAs: "geminiChallenge"
+            },
+            {
+              step: 8,
+              tool: "mcp__project-state__state_complete_execution",
+              params: {
+                executionId: "{{execution.executionId}}",
+                status: "COMPLETED",
+                codeGeneration: "{{generatedCode}}",
+                chatgptReview: "{{chatgptReview}}",
+                geminiChallenge: "{{geminiChallenge}}",
+                chatgptApproved: "{{chatgptReview.approved}}",
+                geminiApproved: "{{geminiChallenge.approved}}",
+                consensusReached: "{{chatgptReview.approved && geminiChallenge.approved}}"
+              },
+              description: "Complete execution with review results"
+            },
+            {
+              step: 9,
+              condition: "consensusReached",
               tool: "mcp__project-state__state_update_task",
-              params: { taskId: "{{pendingTasks[0].id}}", status: "IN_PROGRESS" }
+              params: { taskId: "{{pendingTasks[0].id}}", status: "COMPLETED" },
+              description: "Mark task as COMPLETED if consensus reached",
+              elseAction: {
+                description: "If no consensus, check execution count",
+                condition: "execution.executionNumber < 10",
+                action: "Create new execution and retry (go back to step 3)",
+                maxIterationsAction: "Request human approval for this task"
+              }
             }
           ],
-          note: "For each task: 1) Get agent context, 2) Apply agent's system prompt, 3) Implement code, 4) Run quality gates"
+          note: "DEVELOPMENT iterations are tracked per-task via state_create_execution, NOT via state_create_iteration"
         },
 
         // Development phase complete - all tasks done, advance to TESTING

@@ -787,7 +787,7 @@ server.tool(
 
 server.tool(
   "state_create_iteration",
-  "Create a new iteration for the current phase",
+  "Create a new iteration for the current phase. NOTE: For DEVELOPMENT phase, use state_create_execution for task-level iterations instead.",
   CreateIterationSchema.shape,
   async (params) => {
     try {
@@ -798,9 +798,48 @@ server.tool(
       }
 
       const { project, phase } = result;
+
+      // 🔄 DEVELOPMENT phase uses task-level executions, not phase iterations
+      // This prevents the phase iteration counter from being exhausted by individual task executions
+      if (phase.type === "DEVELOPMENT") {
+        return {
+          content: [{
+            type: "text",
+            text: JSON.stringify({
+              success: false,
+              error: "DEVELOPMENT phase uses task-level executions",
+              phase: {
+                type: phase.type,
+                currentIteration: phase.currentIteration,
+                maxIterations: phase.maxIterations
+              },
+              message: "⚠️ In DEVELOPMENT phase, use state_create_execution for task-level iteration tracking instead of state_create_iteration.",
+              reason: "Phase-level iterations are meant for REQUIREMENTS, ARCHITECTURE, and PLANNING phases where AI consensus is needed on artifacts. DEVELOPMENT phase tracks iterations per-task via executions.",
+              correctApproach: {
+                step1: {
+                  tool: "state_create_execution",
+                  params: { taskId: "<task_uuid>" },
+                  description: "Create a new execution record for the task"
+                },
+                step2: {
+                  tool: "state_update_execution_step",
+                  description: "Track progress through execution steps"
+                },
+                step3: {
+                  tool: "state_complete_execution",
+                  description: "Complete the execution with AI review results"
+                }
+              },
+              hint: "Get the taskId from state_get_tasks with status=PENDING"
+            }, null, 2)
+          }],
+          isError: true
+        };
+      }
+
       const nextNumber = phase.currentIteration + 1;
 
-      // Check max iterations
+      // Check max iterations (only for non-DEVELOPMENT phases)
       if (nextNumber > phase.maxIterations) {
         return {
           content: [{
@@ -1666,6 +1705,7 @@ server.tool(
             tasks: tasks.map(t => ({
               id: t.id,
               title: t.title,
+              description: t.description,
               status: t.status,
               agent: t.agent?.name,
               estimatedHours: t.estimatedHours,
@@ -3699,6 +3739,9 @@ server.tool(
               consensusReached: e.consensusReached,
               chatgptApproved: e.chatgptApproved,
               geminiApproved: e.geminiApproved,
+              // Include feedback fields for iteration counting
+              chatgptReview: e.chatgptReview,
+              geminiChallenge: e.geminiChallenge,
               stepsCount: e._count.steps,
               fileChangesCount: e._count.fileChanges
             })),
@@ -3708,6 +3751,64 @@ server.tool(
       };
     } catch (error) {
       logger.error('error', { message: `Failed to get executions: ${error}` });
+      return {
+        content: [{ type: "text", text: JSON.stringify({ success: false, error: String(error) }) }],
+        isError: true
+      };
+    }
+  }
+);
+
+// New tool to get task executions with full review feedback
+server.tool(
+  "state_get_task_executions",
+  "Get execution history for a task including ChatGPT reviews and Gemini challenges for feedback iteration.",
+  GetExecutionsSchema.shape,
+  async (params) => {
+    try {
+      const db = getDb();
+
+      const executions = await db.taskExecution.findMany({
+        where: { taskId: params.taskId },
+        orderBy: { executionNumber: 'asc' }, // Chronological order for feedback history
+        take: params.limit || 10,
+        select: {
+          id: true,
+          executionNumber: true,
+          status: true,
+          chatgptReview: true,
+          geminiChallenge: true,
+          chatgptApproved: true,
+          geminiApproved: true,
+          consensusReached: true,
+          startedAt: true,
+          completedAt: true,
+        }
+      });
+
+      return {
+        content: [{
+          type: "text",
+          text: JSON.stringify({
+            success: true,
+            executions: executions.map(e => ({
+              id: e.id,
+              executionNumber: e.executionNumber,
+              status: e.status,
+              chatgptReview: e.chatgptReview,
+              geminiChallenge: e.geminiChallenge,
+              chatgptApproved: e.chatgptApproved,
+              geminiApproved: e.geminiApproved,
+              consensusReached: e.consensusReached,
+              startedAt: e.startedAt,
+              completedAt: e.completedAt,
+            })),
+            totalCount: executions.length
+          }, null, 2)
+        }]
+      };
+    } catch (error) {
+      logger.error('error', { message: `Failed to get task executions: ${error}` });
       return {
         content: [{ type: "text", text: JSON.stringify({ success: false, error: String(error) }) }],
         isError: true
