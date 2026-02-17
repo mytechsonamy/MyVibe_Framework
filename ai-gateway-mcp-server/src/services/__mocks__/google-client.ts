@@ -7,4 +7,3 @@ import { jest } from '@jest/globals';
 
 export const invokeGemini = jest.fn();
 export const geminiChallenge = jest.fn();
-export const getGoogleClient = jest.fn();

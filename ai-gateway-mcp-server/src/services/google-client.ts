@@ -1,20 +1,6 @@
-import { GoogleGenerativeAI, GenerativeModel } from "@google/generative-ai";
+import { execCLI, checkCLIAvailable } from "./cli-executor.js";
 import { AIRole, AIResponse, AIProvider, ChallengeItem } from "../types.js";
-import { ROLE_SYSTEM_PROMPTS, ROLE_TEMPERATURES, DEFAULT_MAX_TOKENS } from "../constants.js";
-
-// Singleton Gemini client
-let geminiClient: GoogleGenerativeAI | null = null;
-
-export function getGeminiClient(): GoogleGenerativeAI {
-  if (!geminiClient) {
-    const apiKey = process.env.GOOGLE_API_KEY;
-    if (!apiKey) {
-      throw new Error("GOOGLE_API_KEY environment variable is required");
-    }
-    geminiClient = new GoogleGenerativeAI(apiKey);
-  }
-  return geminiClient;
-}
+import { ROLE_SYSTEM_PROMPTS, DEFAULT_MAX_TOKENS } from "../constants.js";
 
 export interface GeminiOptions {
   role: AIRole;
@@ -28,13 +14,9 @@ export async function invokeGemini(
   prompt: string,
   options: GeminiOptions
 ): Promise<AIResponse> {
-  const client = getGeminiClient();
   const {
     role,
     context,
-    temperature = ROLE_TEMPERATURES[role],
-    maxTokens = DEFAULT_MAX_TOKENS.generate,
-    model = "gemini-3-flash-preview"
   } = options;
 
   const systemPrompt = ROLE_SYSTEM_PROMPTS[role];
@@ -43,24 +25,67 @@ export async function invokeGemini(
     : `${systemPrompt}\n\n---\n\nRequest:\n${prompt}`;
 
   try {
-    const generativeModel: GenerativeModel = client.getGenerativeModel({
-      model,
-      generationConfig: {
-        temperature,
-        maxOutputTokens: maxTokens
-      }
+    // Check if gemini CLI is available
+    const isAvailable = await checkCLIAvailable("gemini");
+    if (!isAvailable) {
+      throw new Error(
+        "gemini CLI not found. Install with: npm i -g @google/gemini-cli"
+      );
+    }
+
+    const result = await execCLI({
+      command: "gemini",
+      args: ["--output-format", "json"],
+      stdin: fullPrompt,
     });
 
-    const result = await generativeModel.generateContent(fullPrompt);
-    const response = result.response;
-    const content = response.text();
+    if (result.exitCode !== 0) {
+      const errorMsg = result.stderr.trim() || `gemini exited with code ${result.exitCode}`;
+      throw new Error(errorMsg);
+    }
+
+    const rawOutput = result.stdout.trim();
+
+    if (!rawOutput) {
+      throw new Error("gemini CLI returned empty response");
+    }
+
+    // Try to parse as Gemini CLI JSON output
+    let content: string;
+    let tokensUsed: AIResponse["tokensUsed"] | undefined;
+
+    try {
+      const jsonOutput = JSON.parse(rawOutput);
+      // Gemini CLI JSON format: { "response": "...", "stats": {...}, "error": null }
+      content = jsonOutput.response || rawOutput;
+
+      if (jsonOutput.stats) {
+        const stats = jsonOutput.stats;
+        tokensUsed = {
+          prompt: stats.inputTokens || stats.promptTokens || 0,
+          completion: stats.outputTokens || stats.completionTokens || 0,
+          total: stats.totalTokens || (
+            (stats.inputTokens || stats.promptTokens || 0) +
+            (stats.outputTokens || stats.completionTokens || 0)
+          )
+        };
+      }
+
+      if (jsonOutput.error) {
+        throw new Error(`Gemini CLI error: ${jsonOutput.error}`);
+      }
+    } catch (parseError) {
+      // If JSON parse fails, treat raw output as the response text
+      if (parseError instanceof Error && parseError.message.startsWith("Gemini CLI error:")) {
+        throw parseError;
+      }
+      content = rawOutput;
+      tokensUsed = undefined;
+    }
 
     // Try to extract approval status and challenges
     const approved = extractApprovalStatus(content);
     const challenges = extractChallenges(content);
-
-    // Get token usage if available
-    const usageMetadata = response.usageMetadata;
 
     return {
       provider: AIProvider.GEMINI,
@@ -68,11 +93,7 @@ export async function invokeGemini(
       content,
       approved,
       challenges,
-      tokensUsed: usageMetadata ? {
-        prompt: usageMetadata.promptTokenCount || 0,
-        completion: usageMetadata.candidatesTokenCount || 0,
-        total: usageMetadata.totalTokenCount || 0
-      } : undefined,
+      tokensUsed,
       timestamp: new Date().toISOString()
     };
   } catch (error) {

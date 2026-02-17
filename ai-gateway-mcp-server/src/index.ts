@@ -2180,7 +2180,10 @@ server.tool(
 // ============================================================================
 async function main() {
   // Validate required environment variables
-  const requiredEnvVars = ["OPENAI_API_KEY", "GOOGLE_API_KEY", "ANTHROPIC_API_KEY"];
+  // Only ANTHROPIC_API_KEY is required (for Claude code generation)
+  // Codex CLI manages its own auth (ChatGPT login or CODEX_API_KEY)
+  // Gemini CLI manages its own auth (GOOGLE_API_KEY or gcloud login)
+  const requiredEnvVars = ["ANTHROPIC_API_KEY"];
   const missingVars = requiredEnvVars.filter(v => !process.env[v]);
 
   if (missingVars.length > 0) {

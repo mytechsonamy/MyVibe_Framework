@@ -1,15 +1,16 @@
 import OpenAI from "openai";
+import { execCLI, checkCLIAvailable } from "./cli-executor.js";
 import { AIRole, AIResponse, AIProvider, FeedbackItem } from "../types.js";
-import { ROLE_SYSTEM_PROMPTS, ROLE_TEMPERATURES, DEFAULT_MAX_TOKENS } from "../constants.js";
+import { ROLE_SYSTEM_PROMPTS, DEFAULT_MAX_TOKENS } from "../constants.js";
 
-// Singleton OpenAI client
+// Singleton OpenAI client - kept for embedding-service.ts (embeddings API requires SDK)
 let openaiClient: OpenAI | null = null;
 
 export function getOpenAIClient(): OpenAI {
   if (!openaiClient) {
     const apiKey = process.env.OPENAI_API_KEY;
     if (!apiKey) {
-      throw new Error("OPENAI_API_KEY environment variable is required");
+      throw new Error("OPENAI_API_KEY environment variable is required for embeddings");
     }
     openaiClient = new OpenAI({ apiKey });
   }
@@ -28,31 +29,43 @@ export async function invokeChatGPT(
   prompt: string,
   options: ChatGPTOptions
 ): Promise<AIResponse> {
-  const client = getOpenAIClient();
   const {
     role,
     context,
-    temperature = ROLE_TEMPERATURES[role],
-    maxTokens = DEFAULT_MAX_TOKENS.generate,
     model = "gpt-5.2"
   } = options;
 
   const systemPrompt = ROLE_SYSTEM_PROMPTS[role];
   const userMessage = context ? `${context}\n\n---\n\n${prompt}` : prompt;
 
+  // Combine system prompt and user message for stdin
+  const stdinContent = `${systemPrompt}\n\n---\n\n${userMessage}`;
+
   try {
-    const response = await client.chat.completions.create({
-      model,
-      messages: [
-        { role: "system", content: systemPrompt },
-        { role: "user", content: userMessage }
-      ],
-      temperature,
-      max_completion_tokens: maxTokens
+    // Check if codex CLI is available
+    const isAvailable = await checkCLIAvailable("codex");
+    if (!isAvailable) {
+      throw new Error(
+        "codex CLI not found. Install with: npm i -g @openai/codex"
+      );
+    }
+
+    const result = await execCLI({
+      command: "codex",
+      args: ["exec", "-", "--model", model],
+      stdin: stdinContent,
     });
 
-    const content = response.choices[0]?.message?.content || "";
-    const usage = response.usage;
+    if (result.exitCode !== 0) {
+      const errorMsg = result.stderr.trim() || `codex exited with code ${result.exitCode}`;
+      throw new Error(errorMsg);
+    }
+
+    const content = result.stdout.trim();
+
+    if (!content) {
+      throw new Error("codex CLI returned empty response");
+    }
 
     // Try to extract approval status from response
     const approved = extractApprovalStatus(content);
@@ -64,11 +77,7 @@ export async function invokeChatGPT(
       content,
       approved,
       feedback,
-      tokensUsed: usage ? {
-        prompt: usage.prompt_tokens,
-        completion: usage.completion_tokens,
-        total: usage.total_tokens
-      } : undefined,
+      tokensUsed: undefined, // CLI does not provide token usage info
       timestamp: new Date().toISOString()
     };
   } catch (error) {
