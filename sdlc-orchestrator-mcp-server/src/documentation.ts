@@ -192,10 +192,11 @@ ${input.techStack.map(t => `- ${t}`).join('\n')}
 | Phase | Status |
 |-------|--------|
 | Requirements | ${input.phase === 'REQUIREMENTS' ? '🔄 In Progress' : '✅ Complete'} |
-| Architecture | ${['ARCHITECTURE'].includes(input.phase) ? '🔄 In Progress' : input.phase === 'REQUIREMENTS' ? '⏳ Pending' : '✅ Complete'} |
-| Planning | ${['PLANNING'].includes(input.phase) ? '🔄 In Progress' : ['REQUIREMENTS', 'ARCHITECTURE'].includes(input.phase) ? '⏳ Pending' : '✅ Complete'} |
-| Development | ${['DEVELOPMENT'].includes(input.phase) ? '🔄 In Progress' : ['REQUIREMENTS', 'ARCHITECTURE', 'PLANNING'].includes(input.phase) ? '⏳ Pending' : '✅ Complete'} |
-| Testing | ${['TESTING'].includes(input.phase) ? '🔄 In Progress' : ['REQUIREMENTS', 'ARCHITECTURE', 'PLANNING', 'DEVELOPMENT'].includes(input.phase) ? '⏳ Pending' : '✅ Complete'} |
+| Design | ${['DESIGN'].includes(input.phase) ? '🔄 In Progress' : input.phase === 'REQUIREMENTS' ? '⏳ Pending' : '✅ Complete'} |
+| Architecture | ${['ARCHITECTURE'].includes(input.phase) ? '🔄 In Progress' : ['REQUIREMENTS', 'DESIGN'].includes(input.phase) ? '⏳ Pending' : '✅ Complete'} |
+| Planning | ${['PLANNING'].includes(input.phase) ? '🔄 In Progress' : ['REQUIREMENTS', 'DESIGN', 'ARCHITECTURE'].includes(input.phase) ? '⏳ Pending' : '✅ Complete'} |
+| Development | ${['DEVELOPMENT'].includes(input.phase) ? '🔄 In Progress' : ['REQUIREMENTS', 'DESIGN', 'ARCHITECTURE', 'PLANNING'].includes(input.phase) ? '⏳ Pending' : '✅ Complete'} |
+| Testing | ${['TESTING'].includes(input.phase) ? '🔄 In Progress' : ['REQUIREMENTS', 'DESIGN', 'ARCHITECTURE', 'PLANNING', 'DEVELOPMENT'].includes(input.phase) ? '⏳ Pending' : '✅ Complete'} |
 | Deployment | ${['DEPLOYMENT'].includes(input.phase) ? '🔄 In Progress' : '⏳ Pending'} |
 
 ## Quick Start
@@ -638,6 +639,10 @@ export function generatePhaseDocuments(input: DocumentInput): GeneratedDocument[
   switch (input.phase) {
     case "REQUIREMENTS":
       // Requirements doc is the artifact itself
+      break;
+
+    case "DESIGN":
+      // Design summary is generated from wireframes, mockups, tokens
       break;
 
     case "ARCHITECTURE":

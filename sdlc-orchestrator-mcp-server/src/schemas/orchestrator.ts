@@ -35,8 +35,9 @@ export const ContinueSchema = z.object({
 export const ReviewCycleSchema = z.object({
   projectId: z.string().uuid().describe("Project UUID"),
   artifactType: z.enum([
-    "requirements", "architecture", "epic_breakdown", 
-    "task_list", "code", "test_plan", "documentation"
+    "requirements", "architecture", "epic_breakdown",
+    "task_list", "code", "test_plan", "documentation",
+    "wireframes", "mockups", "design_tokens", "component_map"
   ]).describe("Type of artifact to review")
 }).strict();
 
@@ -99,7 +100,8 @@ export const RunAIReviewSchema = z.object({
   projectName: z.string().describe("The project name (for logging)"),
   artifactType: z.enum([
     "requirements", "architecture", "epic_breakdown",
-    "task_list", "code", "test_plan", "documentation"
+    "task_list", "code", "test_plan", "documentation",
+    "wireframes", "mockups", "design_tokens", "component_map"
   ]).describe("Type of artifact to review"),
   artifactContent: z.string().describe("The artifact content to review"),
   currentPhase: z.string().describe("Current SDLC phase"),
@@ -112,7 +114,7 @@ export const GetAgentsSchema = z.object({
   projectId: z.string().optional().describe("Project ID (optional, for generating registration sequence)"),
   workspacePath: z.string().optional().describe("Project workspace path to load project-specific agent definitions from docs/agents/*.md"),
   phase: z.enum([
-    "REQUIREMENTS", "ARCHITECTURE", "PLANNING",
+    "REQUIREMENTS", "DESIGN", "ARCHITECTURE", "PLANNING",
     "DEVELOPMENT", "TESTING", "DEPLOYMENT"
   ]).optional().describe("Filter agents by phase (optional)")
 }).strict();
@@ -135,7 +137,7 @@ export const GenerateDocsSchema = z.object({
   projectId: z.string().describe("The project ID"),
   projectName: z.string().describe("The project name"),
   phase: z.enum([
-    "REQUIREMENTS", "ARCHITECTURE", "PLANNING",
+    "REQUIREMENTS", "DESIGN", "ARCHITECTURE", "PLANNING",
     "DEVELOPMENT", "TESTING", "DEPLOYMENT"
   ]).describe("Current SDLC phase"),
   artifacts: z.array(z.object({

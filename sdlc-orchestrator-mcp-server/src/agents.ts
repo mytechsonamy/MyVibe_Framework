@@ -26,6 +26,8 @@ export type AgentType =
   | "E2E_TEST_ENGINEER"
   | "PERFORMANCE_TEST_ENGINEER"
   | "QA_LEAD"
+  | "UI_DESIGNER"
+  | "UX_RESEARCHER"
   | "TECH_WRITER";
 
 // Agent definition
@@ -62,6 +64,56 @@ export const AGENT_REGISTRY: Record<AgentType, AgentDefinition> = {
       "dev_file_write",
       "ai_review_artifact",
       "ai_challenge_artifact"
+    ]
+  },
+
+  // ============================================================================
+  // DESIGN PHASE AGENTS
+  // ============================================================================
+  UI_DESIGNER: {
+    type: "UI_DESIGNER",
+    name: "UI Designer",
+    description: "Creates wireframes, mockups, component libraries, and design tokens",
+    capabilities: [
+      "Create wireframes and low-fidelity prototypes",
+      "Design high-fidelity mockups",
+      "Build component library specifications",
+      "Define design tokens (colors, typography, spacing)",
+      "Create interactive prototypes"
+    ],
+    phases: ["DESIGN"],
+    qualityGates: [],
+    toolsUsed: [
+      "design_create_file",
+      "design_create_frame",
+      "design_add_component",
+      "design_extract_tokens",
+      "design_export_tokens",
+      "design_review_consistency",
+      "state_save_artifact",
+      "dev_file_write"
+    ]
+  },
+
+  UX_RESEARCHER: {
+    type: "UX_RESEARCHER",
+    name: "UX Researcher",
+    description: "Designs user flows, information architecture, and usability heuristics",
+    capabilities: [
+      "Design user flows and task flows",
+      "Define information architecture",
+      "Apply usability heuristics evaluation",
+      "Create user journey maps",
+      "Conduct accessibility reviews"
+    ],
+    phases: ["DESIGN"],
+    qualityGates: [],
+    toolsUsed: [
+      "design_create_flow",
+      "design_review_accessibility",
+      "design_generate_component_map",
+      "state_save_artifact",
+      "dev_file_write"
     ]
   },
 
@@ -499,6 +551,8 @@ export function getAgentsByQualityGate(gateLevel: string): AgentDefinition[] {
 export function getAgentsForTechStack(techStack: string[]): AgentType[] {
   const agents: AgentType[] = [
     "REQUIREMENTS_ANALYST",
+    "UI_DESIGNER",
+    "UX_RESEARCHER",
     "SOLUTION_ARCHITECT",
     "SPRINT_PLANNER",
     "DATABASE",

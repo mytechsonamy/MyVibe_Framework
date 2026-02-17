@@ -177,11 +177,12 @@ server.tool(
       description: "Project folder organization",
       directories: [
         "docs/01-requirements",
-        "docs/02-architecture",
-        "docs/03-planning",
-        "docs/04-development",
-        "docs/05-testing",
-        "docs/06-deployment",
+        "docs/02-design",
+        "docs/03-architecture",
+        "docs/04-planning",
+        "docs/05-development",
+        "docs/06-testing",
+        "docs/07-deployment",
         "docs/agents",  // Agent definitions for project-specific agents
         "src",
         "tests",
@@ -189,11 +190,12 @@ server.tool(
       ],
       purposeMap: {
         "docs/01-requirements": "Requirements documents, user stories, NFRs",
-        "docs/02-architecture": "Architecture decisions, C4 diagrams, API contracts",
-        "docs/03-planning": "Epic breakdown, task lists, sprint plans",
-        "docs/04-development": "Development notes, code documentation",
-        "docs/05-testing": "Test plans, test results, coverage reports",
-        "docs/06-deployment": "Deployment guides, runbooks, release notes",
+        "docs/02-design": "Wireframes, mockups, design tokens, component maps",
+        "docs/03-architecture": "Architecture decisions, C4 diagrams, API contracts",
+        "docs/04-planning": "Epic breakdown, task lists, sprint plans",
+        "docs/05-development": "Development notes, code documentation",
+        "docs/06-testing": "Test plans, test results, coverage reports",
+        "docs/07-deployment": "Deployment guides, runbooks, release notes",
         "docs/agents": "Project-specific agent definitions (*.md)",
         "src": "Source code",
         "tests": "Test files",
@@ -589,6 +591,94 @@ server.tool(
           ]
         },
 
+        // Design phase - create wireframes, mockups, design tokens
+        "DESIGN_WORKFLOW": {
+          condition: "phaseState.type === 'DESIGN'",
+          action: "EXECUTE_DESIGN",
+          steps: [
+            {
+              step: 1,
+              tool: "mcp__project-state__state_get_artifact",
+              params: { projectId, type: "REQUIREMENTS" },
+              description: "Get requirements artifact for design reference",
+              storeResultAs: "requirementsArtifact"
+            },
+            {
+              step: 2,
+              tool: "mcp__figma-mcp-connector__design_create_file",
+              params: { projectId, name: "{{projectName}}-design" },
+              description: "Create Figma design file",
+              storeResultAs: "designFile"
+            },
+            {
+              step: 3,
+              tool: "mcp__figma-mcp-connector__design_create_frame",
+              params: { projectId, fileId: "{{designFile.fileId}}", name: "Wireframes" },
+              description: "Create wireframe frames for each screen",
+              storeResultAs: "wireframes"
+            },
+            {
+              step: 4,
+              tool: "mcp__figma-mcp-connector__design_add_component",
+              params: { projectId, fileId: "{{designFile.fileId}}" },
+              description: "Add UI components to frames"
+            },
+            {
+              step: 5,
+              tool: "mcp__figma-mcp-connector__design_create_flow",
+              params: { projectId, fileId: "{{designFile.fileId}}" },
+              description: "Create user flow connections between screens",
+              storeResultAs: "userFlow"
+            },
+            {
+              step: 6,
+              tool: "mcp__figma-mcp-connector__design_extract_tokens",
+              params: { projectId, fileId: "{{designFile.fileId}}" },
+              description: "Extract design tokens (colors, typography, spacing)",
+              storeResultAs: "designTokens"
+            },
+            {
+              step: 7,
+              tool: "mcp__figma-mcp-connector__design_export_tokens",
+              params: { projectId, tokens: "{{designTokens}}", format: "json" },
+              description: "Export design tokens to JSON file"
+            },
+            {
+              step: 8,
+              tool: "mcp__figma-mcp-connector__design_review_accessibility",
+              params: { projectId, fileId: "{{designFile.fileId}}" },
+              description: "Run accessibility review on designs",
+              storeResultAs: "accessibilityReview"
+            },
+            {
+              step: 9,
+              tool: "mcp__figma-mcp-connector__design_review_consistency",
+              params: { projectId, fileId: "{{designFile.fileId}}" },
+              description: "Run design consistency review",
+              storeResultAs: "consistencyReview"
+            },
+            {
+              step: 10,
+              tool: "mcp__figma-mcp-connector__design_generate_component_map",
+              params: { projectId, fileId: "{{designFile.fileId}}" },
+              description: "Generate component map from designs",
+              storeResultAs: "componentMap"
+            },
+            {
+              step: 11,
+              tool: "mcp__project-state__state_save_artifact",
+              params: { projectId, type: "WIREFRAMES", content: "{{wireframes}}", title: "UI Wireframes" },
+              description: "Save wireframes artifact"
+            },
+            {
+              step: 12,
+              description: "Run AI review cycle on design artifacts",
+              action: "Call sdlc_run_ai_review with artifactType='wireframes'"
+            }
+          ],
+          note: "DESIGN phase creates wireframes, mockups, design tokens and component maps using Figma MCP connector"
+        },
+
         // Development phase - check for pending tasks
         // IMPORTANT: DEVELOPMENT uses task-level executions, NOT phase iterations
         "DEVELOPMENT_TASKS": {
@@ -735,6 +825,7 @@ server.tool(
         ],
         maxIterations: {
           REQUIREMENTS: 5,
+          DESIGN: 5,
           ARCHITECTURE: 4,
           PLANNING: 3,
           DEVELOPMENT: 10
@@ -1020,9 +1111,9 @@ server.tool(
       })),
       
       workflow: `
-REQUIREMENTS → ARCHITECTURE → PLANNING → DEVELOPMENT → TESTING → DEPLOYMENT
-     ↓              ↓             ↓            ↓            ↓          ↓
-   5 iter        4 iter       3 iter      10 iter       5 iter      3 iter
+REQUIREMENTS → DESIGN → ARCHITECTURE → PLANNING → DEVELOPMENT → TESTING → DEPLOYMENT
+     ↓           ↓           ↓            ↓            ↓            ↓          ↓
+   5 iter      5 iter      4 iter       3 iter      10 iter       5 iter      3 iter
 `,
       
       tips: [
