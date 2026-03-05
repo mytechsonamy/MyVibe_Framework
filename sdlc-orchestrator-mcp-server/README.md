@@ -4,7 +4,7 @@ The brain of the AI-Orchestrated SDLC Framework. Provides workflow automation wi
 
 ## Overview
 
-This server orchestrates the other 3 MCP servers (ai-gateway, project-state, dev-tools) and guides Claude through the entire SDLC workflow with simple commands.
+This server orchestrates project-state and dev-tools MCP servers, and invokes ChatGPT/Gemini reviews via CLI subprocess calls (codex and gemini commands). It guides Claude through the entire SDLC workflow with simple commands.
 
 ## Quick Commands
 
@@ -41,19 +41,50 @@ npm run build
 | `sdlc_sprint` | Sprint summary and planning |
 | `sdlc_next` | Get single next action |
 | `sdlc_help` | Show command reference |
+| `sdlc_validate_advance` | Check if phase can advance (enforcement) |
+| `sdlc_run_ai_review` | Execute full AI review sequence via CLI |
+| `sdlc_get_agents` | Get agents for tech stack |
+| `sdlc_get_agent_context` | Get agent system prompt |
+| `sdlc_validate_agents` | Validate required agents |
+| `sdlc_generate_docs` | Generate phase documentation |
+| `sdlc_generate_changelog` | Generate changelog |
+| `sdlc_rollback` | Rollback deployment |
+| `sdlc_check_deployment_health` | Health check with auto-rollback |
 
 ## Workflow
 
 ```
-REQUIREMENTS → ARCHITECTURE → PLANNING → DEVELOPMENT → TESTING → DEPLOYMENT
-     ↓              ↓             ↓            ↓            ↓          ↓
-   5 iter        4 iter       3 iter      sprints       5 iter      3 iter
-     ↓              ↓             ↓            ↓            ↓          ↓
-  AI Review     AI Review     AI Review   Quality      Quality     Deploy
-  Consensus     Consensus     Consensus    Gates        Gates      Verify
-     ↓              ↓             ↓            ↓            ↓          ↓
-  Human OK      Human OK      Human OK    Sprint OK    Human OK    Complete!
+REQUIREMENTS → DESIGN → ARCHITECTURE → PLANNING → DEVELOPMENT → TESTING → DEPLOYMENT
+     ↓           ↓          ↓             ↓            ↓            ↓          ↓
+   5 iter      5 iter     4 iter       3 iter      sprints       5 iter      3 iter
+     ↓           ↓          ↓             ↓            ↓            ↓          ↓
+  AI Review   AI Review  AI Review    AI Review   Quality      Quality     Deploy
+  Consensus   Consensus  Consensus    Consensus    Gates        Gates      Verify
+     ↓           ↓          ↓             ↓            ↓            ↓          ↓
+  Human OK    Human OK   Human OK     Human OK    Sprint OK    Human OK    Complete!
 ```
+
+## AI Review (CLI-Based)
+
+AI reviews are executed via CLI subprocess calls, not through MCP tools:
+
+- **ChatGPT**: `codex exec` command
+- **Gemini**: `gemini` CLI command
+- Reviews run as parallel background tasks
+- Results are parsed and consensus is calculated by Claude
+- Consensus recorded via `state_record_consensus`
+
+### Phase-specific AI Review Rules
+
+| Phase | AI Review | Scope |
+|-------|-----------|-------|
+| REQUIREMENTS | Required | Full artifact |
+| DESIGN | Required | Full artifact |
+| ARCHITECTURE | Required | Full artifact |
+| PLANNING | Required | Full artifact |
+| DEVELOPMENT | Not needed | Quality gates only |
+| TESTING | Required | Bug fixes only |
+| DEPLOYMENT | Not needed | - |
 
 ## Usage Example
 

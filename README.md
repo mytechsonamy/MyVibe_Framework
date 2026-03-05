@@ -4,32 +4,34 @@ AI-Orchestrated SDLC Framework - A comprehensive software development lifecycle 
 
 ## Overview
 
-MyVibe Framework enables fully automated software development through AI orchestration. Claude acts as the primary orchestrator, while ChatGPT and Gemini provide review and challenge capabilities, ensuring high-quality deliverables through multi-AI consensus.
+MyVibe Framework enables fully automated software development through AI orchestration. Claude acts as the primary orchestrator, while ChatGPT (via `codex` CLI) and Gemini (via `gemini` CLI) provide review and challenge capabilities as parallel background tasks, ensuring high-quality deliverables through multi-AI consensus.
 
 ```
 ┌───────────────────────────────────────────────────────────────────────────────────────────────┐
 │                                      MyVibe Framework                                          │
-│                        15 MCP Servers • 7-Phase SDLC • Multi-AI Consensus                      │
+│                        14 MCP Servers • 7-Phase SDLC • Multi-AI Consensus                      │
 ├───────────────────────────────────────────────────────────────────────────────────────────────┤
 │                                                                                                │
 │  ╔════════════════════════════════════════════════════════════════════════════════════════╗   │
 │  ║                               AI ORCHESTRATION LAYER                                    ║   │
 │  ╠════════════════════════════════════════════════════════════════════════════════════════╣   │
 │  ║  ┌──────────────┐         ┌──────────────┐         ┌──────────────┐                    ║   │
-│  ║  │    Claude    │◄───────►│   ChatGPT    │◄───────►│    Gemini    │                    ║   │
-│  ║  │ Orchestrator │         │   Reviewer   │         │  Challenger  │                    ║   │
-│  ║  └──────┬───────┘         └──────────────┘         └──────────────┘                    ║   │
+│  ║  │    Claude    │──CLI───►│   ChatGPT    │         │    Gemini    │                    ║   │
+│  ║  │ Orchestrator │──CLI────────────────────────────►│ (gemini CLI) │                    ║   │
+│  ║  └──────┬───────┘         │ (codex CLI)  │         └──────────────┘                    ║   │
+│  ║         │                 └──────────────┘                                             ║   │
 │  ╚═════════╪══════════════════════════════════════════════════════════════════════════════╝   │
 │            │                                                                                   │
 │            ▼                                                                                   │
 │  ╔════════════════════════════════════════════════════════════════════════════════════════╗   │
-│  ║                              CORE MCP SERVERS (5)                                       ║   │
+│  ║                              CORE MCP SERVERS (4)                                       ║   │
+│  ║              (AI reviews via codex/gemini CLI, not MCP)                                 ║   │
 │  ╠════════════════════════════════════════════════════════════════════════════════════════╣   │
-│  ║  ┌─────────────┐ ┌─────────────┐ ┌─────────────┐ ┌─────────────┐ ┌─────────────┐       ║   │
-│  ║  │    SDLC     │ │ AI Gateway  │ │  Project    │ │  Dev Tools  │ │   Design    │       ║   │
-│  ║  │ Orchestrator│ │ (ChatGPT+   │ │   State     │ │ (Git + FS)  │ │   Tools     │       ║   │
-│  ║  │  (Brain)    │ │  Gemini)    │ │ (PostgreSQL)│ │             │ │(Figma+A11y) │       ║   │
-│  ║  └─────────────┘ └─────────────┘ └─────────────┘ └─────────────┘ └─────────────┘       ║   │
+│  ║  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐                ║   │
+│  ║  │    SDLC      │  │   Project    │  │   Dev Tools  │  │    Design    │                ║   │
+│  ║  │ Orchestrator │  │    State     │  │  (Git + FS)  │  │    Tools     │                ║   │
+│  ║  │   (Brain)    │  │ (PostgreSQL) │  │              │  │ (Figma+A11y) │                ║   │
+│  ║  └──────────────┘  └──────────────┘  └──────────────┘  └──────────────┘                ║   │
 │  ╚════════════════════════════════════════════════════════════════════════════════════════╝   │
 │                                                                                                │
 │  ╔════════════════════════════════════════════════════════════════════════════════════════╗   │
@@ -186,7 +188,7 @@ Human OK       Human OK     Human OK        Human OK     Sprint OK      Human OK
 
 > **Note**: Max iterations are configurable per phase using `state_update_phase_max_iterations`. Values shown are defaults.
 
-## Components (15 MCP Servers)
+## Components (14 MCP Servers)
 
 ### Core Servers
 
@@ -214,40 +216,27 @@ The brain of the framework. Orchestrates all other servers and guides the workfl
 | `sdlc_rollback` | Rollback failed deployment (revert or reset) |
 | `sdlc_check_deployment_health` | Run health checks, auto-rollback on failure |
 
-#### 2. AI Gateway MCP Server
-**Location**: `ai-gateway-mcp-server/`
+#### 2. AI Review via CLI (formerly AI Gateway MCP Server)
 
-Unified access to multiple AI systems for review and consensus. Includes the 4-level consensus engine.
+> **DEPRECATED**: The AI Gateway MCP server (`ai-gateway-mcp-server/`) is deprecated. AI reviews are now performed via CLI subprocess calls. The codebase is kept for reference and consensus type definitions.
 
-| Tool | Description |
-|------|-------------|
-| `ai_invoke_chatgpt` | Send prompt to ChatGPT with role context |
-| `ai_invoke_gemini` | Send prompt to Gemini with role context |
-| `ai_review_artifact` | Submit artifact for ChatGPT review |
-| `ai_challenge_artifact` | Submit artifact for Gemini challenge |
-| `ai_check_consensus` | Check if all AIs approved |
-| `ai_negotiate` | Facilitate AI negotiation on disagreements |
-| `ai_decision_consensus` | **Level 1**: Architecture decision consensus |
-| `ai_change_consensus` | **Level 2**: Code change review consensus |
-| `ai_artifact_consensus` | **Level 3**: Artifact review consensus |
-| `ai_integration_consensus` | **Level 4**: Integration validation consensus |
-| `ai_get_consensus_session` | Get consensus session details |
-| `ai_list_consensus_sessions` | List all consensus sessions |
-| `ai_store_embedding` | **Semantic**: Store content embedding |
-| `ai_search_embeddings` | **Semantic**: Search similar embeddings |
-| `ai_find_similar_decisions` | **Semantic**: Find similar ADRs |
-| `ai_embed_decision` | **Semantic**: Embed architecture decision |
-| `ai_embed_artifact` | **Semantic**: Embed artifact content |
-| `ai_generate_embedding` | **Semantic**: Generate raw embedding |
+**Current Approach**: Claude orchestrates AI reviews by spawning CLI subprocesses as parallel background tasks:
 
-**AI Roles**:
-- `lead_analyst` - Requirements gathering
-- `reviewer` - Artifact review (ChatGPT default)
-- `challenger` - Edge case finding (Gemini default)
-- `architect` - System design
-- `planner` - Task breakdown
-- `developer` - Code generation
-- `code_reviewer` - Code review
+| AI | CLI Command | Role |
+|----|-------------|------|
+| ChatGPT | `cat prompt.txt doc.md \| codex exec - --skip-git-repo-check --ephemeral` | Reviewer |
+| Gemini | `(echo 'prompt' && cat doc.md) \| gemini --model gemini-2.0-flash` | Challenger |
+
+**How it works**:
+1. Claude constructs review prompts and pipes artifact content to CLI tools
+2. ChatGPT (`codex`) and Gemini (`gemini`) run as **parallel background Task agents**
+3. Claude parses CLI output, calculates consensus (percentage-based scoring)
+4. Results are recorded via `state_record_consensus` (>=90% + no critical = APPROVED, <50% or 2+ critical = REJECTED)
+
+**Phase-specific review rules**:
+- REQUIREMENTS, DESIGN, ARCHITECTURE, PLANNING: AI review + consensus required
+- DEVELOPMENT: No per-task AI review (quality gates sufficient)
+- TESTING: AI review only for bug fix code (`aiReviewScope: "bug_fixes_only"`)
 
 #### 3. Project State MCP Server
 **Location**: `project-state-mcp-server/`
@@ -638,7 +627,7 @@ docker run -d \
   -e POSTGRES_USER=sdlc \
   -e POSTGRES_PASSWORD=password \
   -e POSTGRES_DB=sdlc_db \
-  -p 5432:5432 \
+  -p 5433:5432 \
   postgres:15
 ```
 
@@ -651,13 +640,6 @@ cp .env.example .env
 # Edit .env with DATABASE_URL
 npm install
 npm run db:push
-npm run build
-
-# AI Gateway Server
-cd ../ai-gateway-mcp-server
-cp .env.example .env
-# Edit .env with OPENAI_API_KEY and GOOGLE_API_KEY
-npm install
 npm run build
 
 # Dev Tools Server
@@ -696,19 +678,11 @@ Add to `~/Library/Application Support/Claude/claude_desktop_config.json`:
       "command": "node",
       "args": ["/path/to/sdlc-orchestrator-mcp-server/dist/index.js"]
     },
-    "ai-gateway": {
-      "command": "node",
-      "args": ["/path/to/ai-gateway-mcp-server/dist/index.js"],
-      "env": {
-        "OPENAI_API_KEY": "sk-your-key",
-        "GOOGLE_API_KEY": "AIza-your-key"
-      }
-    },
     "project-state": {
       "command": "node",
       "args": ["/path/to/project-state-mcp-server/dist/index.js"],
       "env": {
-        "DATABASE_URL": "postgresql://sdlc:password@localhost:5432/sdlc_db",
+        "DATABASE_URL": "postgresql://sdlc:password@localhost:5433/sdlc_db",
         "ELASTICSEARCH_URL": "http://localhost:9200"
       }
     },
@@ -716,7 +690,7 @@ Add to `~/Library/Application Support/Claude/claude_desktop_config.json`:
       "command": "node",
       "args": ["/path/to/dev-tools-mcp-server/dist/index.js"],
       "env": {
-        "WORKSPACE_ROOT": "/path/to/SDLC_Projects",
+        "WORKSPACE_ROOT": "~/Documents/Projects",
         "ELASTICSEARCH_URL": "http://localhost:9200"
       }
     },
@@ -777,7 +751,7 @@ User: Yeni bir Todo List API projesi baslat
 
 Claude: sdlc_init cagriyorum...
 ✅ Proje olusturuldu: Todo List API
-✅ Workspace: /SDLC_Projects/todo-list-api
+✅ Workspace: ~/Documents/Projects/todo-list-api
 ✅ Git initialized
 📍 REQUIREMENTS fazinda. `devam` yazarak basla.
 
@@ -865,7 +839,7 @@ MyVibe_Framework/
 │   │   └── schemas/orchestrator.ts     # Tool schemas
 │   └── package.json
 │
-├── ai-gateway-mcp-server/              # Multi-AI gateway + Consensus Engine
+├── ai-gateway-mcp-server/              # Multi-AI gateway (DEPRECATED - reviews now via CLI)
 │   ├── src/
 │   │   ├── index.ts                    # MCP server entry
 │   │   ├── constants.ts                # System prompts
@@ -1026,12 +1000,9 @@ MyVibe_Framework/
 
 ## Environment Variables
 
-### AI Gateway
-| Variable | Required | Description |
-|----------|----------|-------------|
-| `OPENAI_API_KEY` | Yes | OpenAI API key for GPT-5.2 |
-| `GOOGLE_API_KEY` | Yes | Google AI API key for Gemini 3 Flash |
-| `ELASTICSEARCH_URL` | No | Elasticsearch for logging |
+### AI Gateway (DEPRECATED)
+
+> AI reviews are now performed via CLI (`codex` for ChatGPT, `gemini` for Gemini). No API keys required for reviews -- CLI tools handle authentication independently. The `OPENAI_API_KEY` is only needed if using the vector store / embedding features.
 
 ### Token Costs (per 1M tokens)
 | Provider | Model | Input | Output |
@@ -1109,6 +1080,8 @@ sudo sysctl -w vm.max_map_count=262144
 - [x] **Deterministic Consensus Rules** - Majority voting, negotiation, escalation
 - [x] **Per-file Code Review** - Aggregate scores, auto-fix detection
 - [x] **Integration Validation** - Contract checking, cross-cutting concern detection
+- [x] **CLI-based AI Reviews** - Replaced API/SDK calls with `codex` and `gemini` CLI subprocesses for reviews
+- [x] **DESIGN Phase Integration** - UI/UX design phase with Figma integration in SDLC orchestrator
 
 ### Vector Store & Semantic Intelligence
 
@@ -1143,6 +1116,8 @@ MyVibe Framework includes a fully implemented vector store layer backed by Postg
 > It does **not** replace rule-based consensus, governance, or escalation mechanisms.
 
 #### Technical Details
+
+> **Note**: Embedding generation still uses the OpenAI SDK (not CLI). This is the only remaining direct API/SDK usage -- all AI reviews have been migrated to CLI subprocesses.
 
 - **Embedding Model**: OpenAI `text-embedding-3-small` (1536 dimensions)
 - **Vector Store**: PostgreSQL + pgvector extension

@@ -59,8 +59,8 @@
     ┌─────────────────────────────────────────────────────────┐
     │              14 SPECIALIZED MCP SERVERS                  │
     │  ┌─────────┐ ┌─────────┐ ┌─────────┐ ┌─────────┐       │
-    │  │  SDLC   │ │   AI    │ │ Project │ │  Dev    │       │
-    │  │Orchestr.│ │ Gateway │ │  State  │ │ Tools   │       │
+    │  │  SDLC   │ │  Figma  │ │ Project │ │  Dev    │       │
+    │  │Orchestr.│ │  MCP    │ │  State  │ │ Tools   │       │
     │  └─────────┘ └─────────┘ └─────────┘ └─────────┘       │
     │  ┌─────────┐ ┌─────────┐ ┌─────────┐ ┌─────────┐       │
     │  │ Design  │ │  Repo   │ │ Context │ │Delivery │       │
@@ -83,13 +83,13 @@
 
 ## Multi-AI Consensus Model
 
-Unlike single-AI solutions, MyVibe uses a **3-AI consensus model** that eliminates hallucinations and ensures quality:
+Unlike single-AI solutions, MyVibe uses a **3-AI consensus model** that eliminates hallucinations and ensures quality. ChatGPT and Gemini are invoked via CLI tools (`codex` and `gemini` respectively) as parallel subprocess calls, enabling lightweight integration without SDK dependencies:
 
-| Role | AI Engine | Function |
-|------|-----------|----------|
-| **Orchestrator** | Claude Opus 4 | Drives the workflow, generates artifacts |
-| **Reviewer** | ChatGPT GPT-5.2 | Reviews and validates artifacts |
-| **Challenger** | Gemini 3 Flash | Finds edge cases, contradictions, security issues |
+| Role | AI Engine | Invocation | Function |
+|------|-----------|------------|----------|
+| **Orchestrator** | Claude Opus 4 | MCP native | Drives the workflow, generates artifacts |
+| **Reviewer** | ChatGPT GPT-5.2 | `codex` CLI | Reviews and validates artifacts |
+| **Challenger** | Gemini 3 Flash | `gemini` CLI | Finds edge cases, contradictions, security issues |
 
 ### Consensus Flow
 ```
@@ -181,15 +181,18 @@ Human Approve Human Approve Human Approve Human Approve Sprint OK    Human OK   
 
 ## 14 MCP Server Ecosystem
 
-### Core Servers (5)
+### Core Servers (4)
 
 | Server | Purpose | Key Capabilities |
 |--------|---------|------------------|
 | **SDLC Orchestrator** | Brain of the system | Phase management, workflow control, agent coordination |
-| **AI Gateway** | Multi-AI access | ChatGPT + Gemini integration, role-based prompting |
 | **Project State** | Persistence | PostgreSQL-backed state, versioned artifacts |
 | **Dev Tools** | Development ops | Git operations, file management, build/test execution |
 | **Design Tools** | UI/UX automation | Figma integration, design tokens, WCAG a11y checks |
+
+| Component | Type | Key Capabilities |
+|-----------|------|------------------|
+| **AI Review Engine** | CLI-based | ChatGPT via `codex` CLI, Gemini via `gemini` CLI, parallel execution |
 
 ### Brownfield Support Servers (9)
 

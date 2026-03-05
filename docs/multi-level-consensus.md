@@ -2,6 +2,10 @@
 
 MyVibe Framework'ün gelişmiş konsensus mekanizması, 4 farklı seviyede AI onayı sağlar. Bu sayede sadece dökümanlar değil, teknik kararlar, kod değişiklikleri ve bileşen entegrasyonları da çoklu AI tarafından doğrulanır.
 
+> **Note:** AI reviews are now executed via CLI subprocess calls (`codex` for ChatGPT, `gemini` for Gemini).
+> The `ai_*` consensus tools listed below remain available in the ai-gateway codebase for reference,
+> but active AI review workflows use CLI-based invocation with consensus calculated from parsed output.
+
 ## Konsensus Seviyeleri
 
 ```
@@ -335,6 +339,10 @@ Tüm konsensus oturumları PostgreSQL'de saklanır:
 
 ## Yeni MCP Tools
 
+> **Note:** These tools are from the legacy AI Gateway MCP server. Active AI review workflows now use
+> CLI-based invocation (`codex` for ChatGPT, `gemini` for Gemini) with consensus calculated from parsed output.
+> The tools below remain in the ai-gateway codebase for reference.
+
 | Tool | Seviye | Açıklama |
 |------|--------|----------|
 | `ai_decision_consensus` | L1 | Mimari karar konsensüsü |
@@ -354,10 +362,13 @@ cd project-state-mcp-server
 npx prisma migrate dev --name add_multi_level_consensus
 ```
 
-2. AI Gateway'i rebuild edin:
+2. Ensure CLI tools are installed:
 ```bash
-cd ai-gateway-mcp-server
-npm run build
+# Verify codex CLI (for ChatGPT reviews)
+which codex && codex --version
+
+# Verify gemini CLI (for Gemini reviews)
+which gemini && gemini --version
 ```
 
 3. Claude Desktop config'i yeniden yükleyin

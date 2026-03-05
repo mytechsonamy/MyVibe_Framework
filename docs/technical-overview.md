@@ -86,31 +86,30 @@ MyVibe Framework, **üç AI motorunu** farklı rollerle koordine eder:
 ```
 ┌────────────────────────────────────────────────────────────────────────┐
 │                         MyVibe Framework                                │
-│                   14 MCP Server • 7 Faz • 3 AI                         │
+│                   13 MCP Server • 7 Faz • 3 AI                         │
 ├────────────────────────────────────────────────────────────────────────┤
 │                                                                         │
 │  ╔═══════════════════════════════════════════════════════════════════╗ │
 │  ║                    AI ORCHESTRATION LAYER                          ║ │
+│  ║                   (CLI-based AI reviews)                           ║ │
 │  ║                                                                    ║ │
-│  ║   Claude Opus 4        ChatGPT GPT-5.2       Gemini 3 Flash       ║ │
-│  ║   [Orchestrator]  ◄──► [Reviewer]       ◄──► [Challenger]         ║ │
+│  ║   Claude Opus 4        ChatGPT via           Gemini via           ║ │
+│  ║   [Orchestrator]  ◄──► codex CLI        ◄──► gemini CLI          ║ │
+│  ║                        [Reviewer]             [Challenger]         ║ │
 │  ║                                                                    ║ │
 │  ╚═══════════════════════════════════════════════════════════════════╝ │
 │                                    │                                    │
 │                                    ▼                                    │
 │  ╔═══════════════════════════════════════════════════════════════════╗ │
-│  ║                      CORE MCP SERVERS (5)                          ║ │
+│  ║                      CORE MCP SERVERS (4)                          ║ │
 │  ║                                                                    ║ │
 │  ║  ┌─────────────┐ ┌─────────────┐ ┌─────────────┐ ┌─────────────┐  ║ │
-│  ║  │    SDLC     │ │ AI Gateway  │ │  Project    │ │  Dev Tools  │  ║ │
-│  ║  │ Orchestrator│ │             │ │   State     │ │             │  ║ │
-│  ║  │             │ │ ChatGPT +   │ │             │ │ Git + File  │  ║ │
-│  ║  │  Workflow   │ │ Gemini API  │ │ PostgreSQL  │ │ Operations  │  ║ │
-│  ║  │   Engine    │ │ Integration │ │ Persistence │ │             │  ║ │
+│  ║  │    SDLC     │ │  Project    │ │  Dev Tools  │ │Design Tools │  ║ │
+│  ║  │ Orchestrator│ │   State     │ │             │ │             │  ║ │
+│  ║  │             │ │             │ │ Git + File  │ │ Figma +     │  ║ │
+│  ║  │  Workflow   │ │ PostgreSQL  │ │ Operations  │ │ Design      │  ║ │
+│  ║  │   Engine    │ │ Persistence │ │             │ │ Tokens+WCAG │  ║ │
 │  ║  └─────────────┘ └─────────────┘ └─────────────┘ └─────────────┘  ║ │
-│  ║  ┌─────────────┐                                                   ║ │
-│  ║  │Design Tools │  Figma + Design Tokens + WCAG Accessibility      ║ │
-│  ║  └─────────────┘                                                   ║ │
 │  ╚═══════════════════════════════════════════════════════════════════╝ │
 │                                    │                                    │
 │                                    ▼                                    │
@@ -266,9 +265,9 @@ Hala anlaşmazlık? → Human escalation (insan karar verir)
 
 ---
 
-## 14 MCP Server Detayları
+## 13 MCP Server Detayları
 
-### Core Servers (5)
+### Core Servers (4)
 
 #### 1. SDLC Orchestrator
 **Sistemin beyni** - tüm workflow'u yönetir.
@@ -284,17 +283,13 @@ sdlc_next          // Tek sonraki aksiyon
 sdlc_rollback      // Deployment geri al
 ```
 
-#### 2. AI Gateway
-**Çoklu AI erişimi** - ChatGPT ve Gemini entegrasyonu.
+#### 2. AI Reviews (CLI-based, MCP gateway yok)
+AI review'lar artık CLI araçları üzerinden yapılmaktadır. Ayrı bir MCP gateway sunucusuna gerek yoktur.
 
-```typescript
-ai_invoke_chatgpt     // Direkt ChatGPT çağrısı
-ai_invoke_gemini      // Direkt Gemini çağrısı
-ai_review_artifact    // Review için gönder
-ai_challenge_artifact // Challenge için gönder
-ai_check_consensus    // Konsensüs durumu
-ai_negotiate          // Müzakere başlat
-```
+- **ChatGPT:** `codex` CLI ile çağrılır (subprocess)
+- **Gemini:** `gemini` CLI ile çağrılır (subprocess)
+- Review'lar paralel background process olarak çalıştırılır
+- Sonuçlar SDLC Orchestrator tarafından toplanıp konsensüs hesaplanır
 
 #### 3. Project State
 **PostgreSQL-backed** durum yönetimi.
@@ -458,10 +453,10 @@ docker run -d --name sdlc-postgres \
   -e POSTGRES_USER=sdlc \
   -e POSTGRES_PASSWORD=password \
   -e POSTGRES_DB=sdlc_db \
-  -p 5432:5432 postgres:15
+  -p 5433:5432 postgres:15
 
 # 3. Core server'ları kur
-for server in project-state ai-gateway dev-tools sdlc-orchestrator; do
+for server in project-state dev-tools sdlc-orchestrator; do
   cd ${server}-mcp-server
   npm install && npm run build
   cd ..
@@ -492,7 +487,7 @@ Tipik bir proje akışı:
 │ Claude: sdlc_init çağırıyorum...                            │
 │                                                              │
 │ ✅ Proje oluşturuldu: Todo List API                         │
-│ ✅ Workspace: /SDLC_Projects/todo-list-api                  │
+│ ✅ Workspace: ~/Documents/Projects/todo-list-api            │
 │ ✅ Git initialized                                          │
 │ 📍 REQUIREMENTS fazında. `devam` yazarak başla.             │
 ├─────────────────────────────────────────────────────────────┤
@@ -563,7 +558,6 @@ AWS, GCP, Azure, Docker, Kubernetes, GitHub Actions, GitLab CI
 ```
 MyVibe_Framework/
 ├── sdlc-orchestrator-mcp-server/    # Ana orchestrator
-├── ai-gateway-mcp-server/           # Multi-AI gateway
 ├── project-state-mcp-server/        # State management
 ├── dev-tools-mcp-server/            # Dev operations
 ├── design-tools-mcp-server/         # UI/UX tools

@@ -1,10 +1,20 @@
 # AI Gateway MCP Server
 
-An MCP (Model Context Protocol) server that provides unified access to ChatGPT and Google Gemini for AI-orchestrated SDLC workflows.
+> **DEPRECATED**: AI reviews are no longer routed through this MCP server. ChatGPT and Gemini reviews are now executed via CLI subprocess calls (`codex` and `gemini` commands). This server remains in the codebase for reference and consensus type definitions, but is no longer included in the active MCP server configuration.
+>
+> **Current AI Review Approach:**
+> - ChatGPT: `cat prompt.txt doc.md | codex exec - --skip-git-repo-check --ephemeral 2>/dev/null`
+> - Gemini: `(echo 'prompt' && cat doc.md) | gemini --model gemini-2.0-flash 2>/dev/null`
+> - Reviews run as parallel background tasks via Claude Code's Task/Agent system
+> - Consensus is calculated by Claude from CLI output and recorded via `state_record_consensus`
 
-## Overview
+An MCP (Model Context Protocol) server that ~~provides~~ previously provided unified access to ChatGPT and Google Gemini for AI-orchestrated SDLC workflows.
 
-This server enables Claude to orchestrate multiple AI systems (ChatGPT and Gemini) through the MCP protocol. It's designed for the AI-Orchestrated SDLC Framework where:
+## Overview (Deprecated)
+
+> This server is no longer actively used. AI reviews are now handled via direct CLI calls to `codex` and `gemini` commands, which eliminated the need for API key management and SDK dependencies.
+
+This server was originally designed to enable Claude to orchestrate multiple AI systems (ChatGPT and Gemini) through the MCP protocol for the AI-Orchestrated SDLC Framework where:
 
 - **Claude** acts as the orchestrator and primary developer
 - **ChatGPT** serves as the reviewer (UX perspective, alternatives)
@@ -20,50 +30,11 @@ This server enables Claude to orchestrate multiple AI systems (ChatGPT and Gemin
 
 ## Installation
 
-```bash
-# Clone or copy the project
-cd ai-gateway-mcp-server
-
-# Install dependencies
-npm install
-
-# Copy environment template
-cp .env.example .env
-
-# Edit .env with your API keys
-nano .env
-
-# Build
-npm run build
-```
+> **N/A** -- This server is deprecated. No installation required. See the deprecation notice above for the current CLI-based approach.
 
 ## Configuration
 
-### Environment Variables
-
-| Variable | Required | Description |
-|----------|----------|-------------|
-| `OPENAI_API_KEY` | Yes | OpenAI API key for ChatGPT |
-| `GOOGLE_API_KEY` | Yes | Google AI API key for Gemini |
-
-### Claude Desktop Configuration
-
-Add to `~/Library/Application Support/Claude/claude_desktop_config.json`:
-
-```json
-{
-  "mcpServers": {
-    "ai-gateway": {
-      "command": "node",
-      "args": ["/path/to/ai-gateway-mcp-server/dist/index.js"],
-      "env": {
-        "OPENAI_API_KEY": "sk-your-key",
-        "GOOGLE_API_KEY": "AIza-your-key"
-      }
-    }
-  }
-}
-```
+> **N/A** -- No API keys or MCP server configuration needed. The `codex` and `gemini` CLI tools use their own authentication mechanisms.
 
 ## Available Tools
 
@@ -163,39 +134,19 @@ Check if both AIs approved an artifact.
 
 ## Development
 
+> **N/A** -- This server is deprecated and no longer actively developed.
+
+## Example Usage (Current CLI Approach)
+
 ```bash
-# Watch mode
-npm run dev
+# Run ChatGPT review via codex CLI
+cat prompt.txt artifact.md | codex exec - --skip-git-repo-check --ephemeral 2>/dev/null
 
-# Test with MCP Inspector
-npm run inspect
-```
+# Run Gemini review via gemini CLI
+(echo 'Review this artifact for edge cases and contradictions:' && cat artifact.md) | gemini --model gemini-2.0-flash 2>/dev/null
 
-## Example Usage
-
-```
-Claude: I'll review the requirements using the AI Gateway.
-
-1. First, get ChatGPT's review:
-   ai_review_artifact({
-     artifact: "<requirements content>",
-     artifactType: "requirements"
-   })
-
-2. Then, get Gemini's challenge:
-   ai_challenge_artifact({
-     artifact: "<requirements content>",
-     artifactType: "requirements",
-     focusAreas: ["security", "edge_cases"]
-   })
-
-3. Check consensus:
-   ai_check_consensus({
-     artifact: "<requirements content>",
-     artifactType: "requirements",
-     chatgptReview: "<review response>",
-     geminiChallenge: "<challenge response>"
-   })
+# Both are run as parallel background Task agents in Claude Code
+# Consensus is then calculated from CLI output and recorded via state_record_consensus
 ```
 
 ## License
