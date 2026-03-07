@@ -28,7 +28,9 @@ import {
   GenerateDocsSchema,
   GenerateChangelogSchema,
   RollbackSchema,
-  CheckDeploymentHealthSchema
+  CheckDeploymentHealthSchema,
+  ExecuteSprintSchema,
+  GenerateSkillsSchema
 } from "./schemas/orchestrator.js";
 
 import {
@@ -47,6 +49,29 @@ import {
   PhaseState,
   ProjectState
 } from "./enforcement.js";
+
+import {
+  resolveExecutionPlan,
+  limitParallelism,
+  formatExecutionPlan,
+  TaskNode
+} from "./dependency-graph.js";
+
+import {
+  loadProjectSkills,
+  matchSkillsToTask,
+  buildAgentPrompt
+} from "./skills.js";
+
+import {
+  generateSprintDirective,
+  formatDirectiveForClaude
+} from "./parallel-executor.js";
+
+import {
+  generateSkillBlueprints,
+  writeSkillFiles
+} from "./skill-generator.js";
 
 import {
   AGENT_REGISTRY,
@@ -91,20 +116,20 @@ function generateToolCallSequence(phase: PhaseType, action: string): string[] {
     
     case "run_review":
       return [
-        "ai_review_artifact (ChatGPT)",
-        "ai_challenge_artifact (Gemini)",
+        "cli_review_chatgpt (codex CLI)",
+        "cli_challenge_gemini (gemini CLI)",
         "state_record_review",
-        "ai_check_consensus",
+        "calculate_consensus (local percentage-based)",
         "state_record_consensus"
       ];
-    
+
     case "iterate":
       return [
         "// Claude revises based on feedback",
         "state_save_artifact",
         "dev_file_write",
-        "ai_review_artifact",
-        "ai_challenge_artifact",
+        "cli_review_chatgpt (codex CLI)",
+        "cli_challenge_gemini (gemini CLI)",
         "state_record_consensus"
       ];
     
@@ -172,35 +197,54 @@ server.tool(
       };
     }
 
+    // Determine enabled phases
+    const allPhases = ["REQUIREMENTS", "DESIGN", "ARCHITECTURE", "PLANNING", "DEVELOPMENT", "TESTING", "DEPLOYMENT"] as const;
+    const enabledPhases = params.phases || [...allPhases];
+
+    // Map phases to folder names
+    // Brownfield: use a dated subfolder to avoid overwriting existing greenfield docs
+    const brownfieldSuffix = isBrownfield
+      ? `/bf-${new Date().toISOString().slice(0, 7)}`  // e.g. /bf-2026-03
+      : "";
+    const phaseFolderMap: Record<string, string> = {
+      "REQUIREMENTS": `docs/01-requirements${brownfieldSuffix}`,
+      "DESIGN": `docs/02-design${brownfieldSuffix}`,
+      "ARCHITECTURE": `docs/03-architecture${brownfieldSuffix}`,
+      "PLANNING": `docs/04-planning${brownfieldSuffix}`,
+      "DEVELOPMENT": `docs/05-development${brownfieldSuffix}`,
+      "TESTING": `docs/06-testing${brownfieldSuffix}`,
+      "DEPLOYMENT": `docs/07-deployment${brownfieldSuffix}`
+    };
+
+    // Only create folders for enabled phases
+    const phaseDirectories = enabledPhases.map(p => phaseFolderMap[p]).filter(Boolean);
+
     // Define folder structure for the project
     const folderStructure = {
       description: "Project folder organization",
       directories: [
-        "docs/01-requirements",
-        "docs/02-design",
-        "docs/03-architecture",
-        "docs/04-planning",
-        "docs/05-development",
-        "docs/06-testing",
-        "docs/07-deployment",
+        ...phaseDirectories,
         "docs/agents",  // Agent definitions for project-specific agents
         "src",
         "tests",
         ".sdlc"
       ],
       purposeMap: {
-        "docs/01-requirements": "Requirements documents, user stories, NFRs",
-        "docs/02-design": "Wireframes, mockups, design tokens, component maps",
-        "docs/03-architecture": "Architecture decisions, C4 diagrams, API contracts",
-        "docs/04-planning": "Epic breakdown, task lists, sprint plans",
-        "docs/05-development": "Development notes, code documentation",
-        "docs/06-testing": "Test plans, test results, coverage reports",
-        "docs/07-deployment": "Deployment guides, runbooks, release notes",
+        [`docs/01-requirements${brownfieldSuffix}`]: isBrownfield ? "Brownfield requirements (isolated from existing docs)" : "Requirements documents, user stories, NFRs",
+        [`docs/02-design${brownfieldSuffix}`]: isBrownfield ? "Brownfield design artifacts (isolated)" : "Wireframes, mockups, design tokens, component maps",
+        [`docs/03-architecture${brownfieldSuffix}`]: isBrownfield ? "Brownfield architecture (isolated)" : "Architecture decisions, C4 diagrams, API contracts",
+        [`docs/04-planning${brownfieldSuffix}`]: isBrownfield ? "Brownfield planning (isolated)" : "Epic breakdown, task lists, sprint plans",
+        [`docs/05-development${brownfieldSuffix}`]: isBrownfield ? "Brownfield dev notes (isolated)" : "Development notes, code documentation",
+        [`docs/06-testing${brownfieldSuffix}`]: isBrownfield ? "Brownfield test plans (isolated)" : "Test plans, test results, coverage reports",
+        [`docs/07-deployment${brownfieldSuffix}`]: isBrownfield ? "Brownfield deployment docs (isolated)" : "Deployment guides, runbooks, release notes",
         "docs/agents": "Project-specific agent definitions (*.md)",
         "src": "Source code",
         "tests": "Test files",
         ".sdlc": "SDLC metadata and state files"
-      }
+      },
+      brownfieldNote: isBrownfield
+        ? `All new docs written to dated subfolders (${brownfieldSuffix.slice(1)}) to avoid overwriting existing greenfield docs.`
+        : undefined
     };
 
     // Build init sequence based on project type
@@ -215,7 +259,8 @@ server.tool(
           techStack: params.techStack,
           maxIterationsPerPhase: params.maxIterationsPerPhase || 10,
           type: projectType,
-          existingRepoPath: params.existingRepoPath
+          existingRepoPath: params.existingRepoPath,
+          enabledPhases: params.phases || ["REQUIREMENTS", "DESIGN", "ARCHITECTURE", "PLANNING", "DEVELOPMENT", "TESTING", "DEPLOYMENT"]
         }
       },
       {
@@ -231,16 +276,6 @@ server.tool(
       },
       {
         step: 3,
-        action: "Create project folder structure",
-        tool: "dev_exec_command",
-        params: {
-          projectId: "{{PROJECT_ID}}",
-          command: `mkdir -p ${folderStructure.directories.join(" ")}`
-        },
-        note: "Creates organized directory structure for all SDLC phases"
-      },
-      {
-        step: 4,
         action: "Create .sdlc/config.json with project metadata",
         tool: "dev_file_write",
         params: {
@@ -253,6 +288,7 @@ server.tool(
             createdAt: new Date().toISOString(),
             techStack: params.techStack,
             existingRepoPath: params.existingRepoPath,
+            enabledPhases: params.phases || ["REQUIREMENTS", "DESIGN", "ARCHITECTURE", "PLANNING", "DEVELOPMENT", "TESTING", "DEPLOYMENT"],
             nfrs: params.nfrs || {
               maxResponseTime: "200ms",
               concurrentUsers: 10000,
@@ -263,7 +299,7 @@ server.tool(
         }
       },
       {
-        step: 5,
+        step: 4,
         action: "Create initial README.md",
         tool: "dev_file_write",
         params: {
@@ -273,7 +309,7 @@ server.tool(
         }
       },
       {
-        step: 6,
+        step: 5,
         action: "Initialize git repository",
         tool: "dev_git_init",
         params: {
@@ -282,7 +318,7 @@ server.tool(
         }
       },
       {
-        step: 7,
+        step: 6,
         action: "Create .gitignore",
         tool: "dev_file_write",
         params: {
@@ -292,7 +328,7 @@ server.tool(
         }
       },
       {
-        step: 8,
+        step: 7,
         action: "Initial commit",
         tool: "dev_git_commit",
         params: {
@@ -305,9 +341,9 @@ server.tool(
     // Brownfield-specific steps
     const brownfieldSteps = isBrownfield ? [
       {
-        step: 9,
+        step: 8,
         action: "Run repo-indexer to analyze existing codebase",
-        tool: "mcp__repo-indexer__index_repository",
+        tool: "mcp__repo-indexer__repo_index",
         params: {
           repoPath: params.existingRepoPath,
           projectId: "{{PROJECT_ID}}"
@@ -316,9 +352,9 @@ server.tool(
         note: "Analyzes existing codebase structure, dependencies, and symbols"
       },
       {
-        step: 10,
+        step: 9,
         action: "Run context-orchestrator to create context plan",
-        tool: "mcp__context-orchestrator__create_context_plan",
+        tool: "mcp__context-orchestrator__context_plan",
         params: {
           projectId: "{{PROJECT_ID}}",
           repoPath: params.existingRepoPath
@@ -327,7 +363,7 @@ server.tool(
         note: "Creates token-aware context retrieval plan for large codebase"
       },
       {
-        step: 11,
+        step: 10,
         action: "Link brownfield analysis to project",
         tool: "state_link_brownfield_analysis",
         params: {
@@ -353,11 +389,11 @@ server.tool(
     ] : [
       {
         step: 9,
-        action: "Start REQUIREMENTS phase",
+        action: `Start ${enabledPhases[0]} phase`,
         tool: "state_start_phase",
         params: {
           projectId: "{{PROJECT_ID}}",
-          phaseType: "REQUIREMENTS"
+          phaseType: enabledPhases[0]
         }
       }
     ];
@@ -511,45 +547,57 @@ server.tool(
               description: "Create new iteration for current phase"
             }
           ],
-          nextAction: "After creating iteration, create/update artifact and run AI review"
+          nextAction: "After creating iteration, create/update artifact and run AI review",
+          artifactPathConvention: {
+            greenfield: "docs/0{N}-{phase}/requirements-v{iter}.md  (e.g. docs/01-requirements/requirements-v1.md)",
+            brownfield: "docs/0{N}-{phase}/bf-{YYYY-MM}/{docType}-v{iter}.md  (e.g. docs/01-requirements/bf-2026-03/gap-analysis-v1.md)",
+            note: "Brownfield docs MUST go in the bf-YYYY-MM subfolder to avoid overwriting completed greenfield docs"
+          }
         },
 
         // When iteration exists but no AI review done
         "ITERATION_NO_REVIEW": {
           condition: "phaseState.latestIteration && !phaseState.latestIteration.chatgptReview",
-          action: "RUN_AI_REVIEW",
+          action: "RUN_AI_REVIEW_CLI",
+          description: "Run AI reviews using CLI tools (codex + gemini). NO MCP gateway needed.",
           steps: [
             {
               step: 1,
-              tool: "mcp__ai-gateway__ai_review_artifact",
-              params: { projectId, projectName: "{{projectName}}", artifactType: "{{artifactType}}", artifact: "{{artifactContent}}", phase: "{{currentPhase}}" },
-              description: "Get ChatGPT review",
-              storeResultAs: "chatgptReview"
+              action: "cli_review_chatgpt",
+              command: `cat {{artifactFilePath}} | codex exec "You are a senior technical reviewer. Review this {{artifactType}} document for the {{projectName}} project. Evaluate: completeness, clarity, feasibility, consistency, testability. Output JSON: { approved: boolean, issues: [{ severity: critical|high|medium|low, description: string }], summary: string }" -m gpt-5.3 --skip-git-repo-check --ephemeral 2>/dev/null`,
+              description: "Get ChatGPT review via codex CLI",
+              storeResultAs: "chatgptReview",
+              runInBackground: true
             },
             {
               step: 2,
-              tool: "mcp__ai-gateway__ai_challenge_artifact",
-              params: { projectId, projectName: "{{projectName}}", artifactType: "{{artifactType}}", artifact: "{{artifactContent}}", phase: "{{currentPhase}}" },
-              description: "Get Gemini challenge",
-              storeResultAs: "geminiChallenge"
+              action: "cli_challenge_gemini",
+              command: `(echo "You are a devil's advocate technical challenger. Challenge this {{artifactType}} document for the {{projectName}} project. Focus on: security vulnerabilities, edge cases, scalability, missing requirements, unrealistic assumptions. Output JSON: { approved: boolean, issues: [{ severity: critical|high|medium|low, description: string }], summary: string }" && cat {{artifactFilePath}}) | gemini --model gemini-2.5-pro 2>/dev/null`,
+              description: "Get Gemini challenge via gemini CLI",
+              storeResultAs: "geminiChallenge",
+              runInBackground: true
             },
             {
               step: 3,
-              tool: "mcp__project-state__state_record_review",
-              params: { projectId, iterationNumber: "{{currentIteration}}", chatgptReview: "{{chatgptReview}}", geminiChallenge: "{{geminiChallenge}}" },
-              description: "Record both reviews"
+              action: "wait_for_reviews",
+              description: "Wait for both CLI reviews to complete (they run in parallel)"
             },
             {
               step: 4,
-              tool: "mcp__ai-gateway__ai_check_consensus",
-              params: { artifact: "{{artifactContent}}", artifactType: "{{artifactType}}", chatgptReview: "{{chatgptReview}}", geminiChallenge: "{{geminiChallenge}}" },
-              description: "Check if consensus reached",
+              action: "calculate_consensus",
+              description: "Calculate percentage-based consensus locally from review results. Rules: start at 100%, deduct per unresolved issue (critical: -25%, high: -10%, medium: -5%, low: -2%). >=90% + no critical = APPROVED, <50% or 2+ critical = REJECTED, else NEEDS_REVISION.",
               storeResultAs: "consensusResult"
             },
             {
               step: 5,
+              tool: "mcp__project-state__state_record_review",
+              params: { projectId, iterationNumber: "{{currentIteration}}", chatgptReview: "{{chatgptReview}}", geminiChallenge: "{{geminiChallenge}}" },
+              description: "Record both reviews in DB"
+            },
+            {
+              step: 6,
               tool: "mcp__project-state__state_record_consensus",
-              params: { projectId, iterationNumber: "{{currentIteration}}", claudeApproved: true, chatgptApproved: "{{consensusResult.chatgpt.approved}}", geminiApproved: "{{consensusResult.gemini.approved}}" },
+              params: { projectId, iterationNumber: "{{currentIteration}}", claudeApproved: true, chatgptApproved: "{{consensusResult.chatgptApproved}}", geminiApproved: "{{consensusResult.geminiApproved}}" },
               description: "Record consensus status"
             }
           ],
@@ -559,22 +607,24 @@ server.tool(
         // When consensus needs revision (not approved)
         "CONSENSUS_NEEDS_REVISION": {
           condition: "consensusResult.consensus.status === 'NEEDS_REVISION' || consensusResult.consensus.status === 'rejected'",
-          action: "AUTO_NEGOTIATE_AND_ITERATE",
+          action: "AUTO_REVISE_AND_ITERATE",
           autoProcess: true,
           note: "DO NOT ask user. Execute automatically.",
           steps: [
             {
               step: 1,
-              tool: "mcp__ai-gateway__ai_negotiate",
-              params: { projectId, projectName: "{{projectName}}", artifact: "{{artifactContent}}", artifactType: "{{artifactType}}", disagreements: "{{consensusResult.disagreements.items}}", currentIteration: "{{currentIteration}}", maxIterations: "{{maxIterations}}" },
-              description: "Negotiate disagreements between AI agents",
-              storeResultAs: "negotiationResult"
+              action: "Analyze all issues from ChatGPT and Gemini reviews",
+              description: "Combine feedback, prioritize by severity (critical first), identify actionable changes"
             },
             {
               step: 2,
-              condition: "negotiationResult.consensusReached",
-              action: "Proceed to human approval",
-              elseAction: "Create new iteration and repeat review cycle"
+              action: "Revise the artifact addressing all critical and high issues",
+              description: "Update the document content, save new version to workspace"
+            },
+            {
+              step: 3,
+              action: "Create new iteration and re-run CLI review cycle",
+              description: "state_create_iteration → save revised artifact → run codex + gemini CLI reviews again"
             }
           ]
         },
@@ -586,9 +636,24 @@ server.tool(
           message: "✅ AI Consensus sağlandı. Faz geçişi için otomatik ilerleniyor.",
           autoSteps: [
             "1. Artifact'ı kaydet (state_save_artifact)",
-            "2. sdlc_validate_advance ile kontrol et",
-            "3. sdlc_next ile sonraki faza geç (human approval orada alınacak)"
-          ]
+            "2. **Archive intermediate docs for completed phase (phase-specific rules):**\n\nREQUIREMENTS and PLANNING phases — AUTO-ARCHIVE intermediates (old drafts have no institutional value once approved):\n  PHASE_DIR={{currentPhaseFolder}}\n  mkdir -p \"$PHASE_DIR/_archive\"\n  FILES=$(find \"$PHASE_DIR\" -maxdepth 1 -name \"*.md\" ! -name \"README.md\" | sort -V)\n  COUNT=$(echo \"$FILES\" | grep -c .)\n  if [ \"$COUNT\" -gt 1 ]; then\n    LATEST=$(echo \"$FILES\" | tail -1)\n    echo \"$FILES\" | head -n -1 | xargs -I{} mv {} \"$PHASE_DIR/_archive/\"\n  fi\n\nDESIGN phase — SUGGEST archiving (intermediates show UI evolution, may be useful reference).\n\nARCHITECTURE phase — DO NOT auto-archive. All versions must remain accessible: v1..v(n-1) document rejected approaches and ADR rationale that informs future brownfield and sprint decisions (e.g. why microservices was rejected, why a certain data model was changed). Ask human before archiving architecture docs.\n\nNEVER archive docs/agents/ or docs/skills/ — operational files active throughout entire project lifecycle.",
+            "3. sdlc_validate_advance ile kontrol et",
+            "4. sdlc_next ile sonraki faza geç (human approval orada alınacak)",
+            "5. **If advancing from PLANNING to DEVELOPMENT:** Auto-generate skill files by calling sdlc_generate_skills with architecture doc + epic breakdown + tech stack. This creates docs/skills/*.md files that parallel sub-agents will use."
+          ],
+          planningToDevelopmentHook: {
+            condition: "currentPhase === 'PLANNING' && nextPhase === 'DEVELOPMENT'",
+            action: "AUTO_GENERATE_SKILLS",
+            description: "Automatically generate skill files from architecture + planning artifacts before DEVELOPMENT begins",
+            steps: [
+              "1. Read architecture artifact: state_get_artifact(projectId, type='ARCHITECTURE')",
+              "2. Read epic breakdown artifact: state_get_artifact(projectId, type='EPIC_BREAKDOWN')",
+              "3. Call sdlc_generate_skills with: workspacePath, techStack, architectureContent, epicBreakdownContent",
+              "4. Review generated skills (show summary to user)",
+              "5. User can enhance/edit skills before starting development"
+            ],
+            note: "Skills are auto-generated as a starting point. They contain patterns, constraints, and code examples extracted from the architecture document. User can review and enhance before development begins."
+          }
         },
 
         // Design phase - create wireframes, mockups, design tokens
@@ -679,115 +744,54 @@ server.tool(
           note: "DESIGN phase creates wireframes, mockups, design tokens and component maps using Figma MCP connector"
         },
 
-        // Development phase - check for pending tasks
-        // IMPORTANT: DEVELOPMENT uses task-level executions, NOT phase iterations
+        // Development phase - parallel batch execution
+        // Tasks are grouped by dependency graph into batches, each batch runs in parallel
         "DEVELOPMENT_TASKS": {
           condition: "phaseState.type === 'DEVELOPMENT' && phaseState.tasks.pending > 0",
-          action: "EXECUTE_DEVELOPMENT",
+          action: "EXECUTE_DEVELOPMENT_PARALLEL",
           iterationModel: {
-            type: "TASK_EXECUTION",
-            description: "Each task has its own execution iterations. Phase iteration counter is NOT used.",
+            type: "BATCH_EXECUTION",
+            description: "Tasks grouped into parallel batches by dependency graph. Each batch spawns N sub-agents via Agent tool with worktree isolation.",
             maxExecutionsPerTask: 10,
-            consensusRequired: true
+            consensusRequired: false
           },
           steps: [
             {
               step: 1,
-              tool: "mcp__project-state__state_get_tasks",
-              params: { projectId, status: "PENDING" },
-              description: "Get pending tasks",
-              storeResultAs: "pendingTasks"
+              tool: "mcp__sdlc-orchestrator__sdlc_execute_sprint",
+              params: { projectId, dryRun: false },
+              description: "Execute sprint with parallel sub-agents. This tool returns a directive with batches of tasks to run in parallel.",
+              storeResultAs: "sprintDirective"
             },
             {
               step: 2,
-              tool: "mcp__project-state__state_update_task",
-              params: { taskId: "{{pendingTasks[0].id}}", status: "IN_PROGRESS" },
-              description: "Mark task as IN_PROGRESS"
-            },
-            {
-              step: 3,
-              tool: "mcp__project-state__state_create_execution",
-              params: { taskId: "{{pendingTasks[0].id}}" },
-              description: "Create execution record for this task iteration",
-              storeResultAs: "execution",
-              note: "This tracks the iteration at TASK level, not PHASE level"
-            },
-            {
-              step: 4,
-              condition: "pendingTasks.length > 0",
-              description: "Get agent context for the task's assigned agent type",
-              tool: "mcp__sdlc-orchestrator__sdlc_get_agent_context",
-              params: {
-                workspacePath: "{{workspacePath}}",
-                agentType: "{{pendingTasks[0].agentType}}",
-                taskDescription: "{{pendingTasks[0].description}}"
-              },
-              storeResultAs: "agentContext",
-              note: "This provides the agent's system prompt and instructions"
-            },
-            {
-              step: 5,
-              description: "Execute the task using the agent's system prompt as context",
-              action: "Apply agentContext.systemPrompt when implementing the task",
+              description: "Follow the sprintDirective to execute batches",
+              action: "For each batch in sprintDirective:",
               substeps: [
-                "5a. Update execution step: Code Generation (state_update_execution_step)",
-                "5b. Write code to workspace (dev_file_write)",
-                "5c. Update execution step: completed"
+                "2a. Get all pending tasks for the batch (state_get_tasks)",
+                "2b. Build dependency graph and resolve into parallel batches (resolveExecutionPlan from dependency-graph.ts)",
+                "2c. Load project skills (loadProjectSkills from skills.ts) and match to each task (matchSkillsToTask)",
+                "2d. For each task: get agent context (sdlc_get_agent_context), build full prompt (buildAgentPrompt from skills.ts)",
+                "2e. Mark each task IN_PROGRESS (state_update_task) and create execution record (state_create_execution)",
+                "2f. Spawn ALL tasks in the batch as parallel Agent sub-agents in a SINGLE message:",
+                "    - subagent_type: 'general-purpose'",
+                "    - run_in_background: true",
+                "    - isolation: 'worktree'",
+                "    - prompt: assembled prompt with task + agent context + skill context + architecture docs",
+                "2g. Wait for all agents in the batch to complete",
+                "2h. For each completed agent: state_complete_execution, state_update_task(COMPLETED or FAILED)",
+                "2i. Run dev_run_build to verify integration",
+                "2j. Run quality gates: L1_TASK_COMPLETION, L2_UNIT_TESTING",
+                "2k. dev_git_commit with batch summary"
               ]
             },
             {
-              step: 6,
-              description: "Run AI review cycle on generated code",
-              tool: "mcp__ai-gateway__ai_review_artifact",
-              params: {
-                projectId,
-                artifactType: "code",
-                artifact: "{{generatedCode}}",
-                taskTitle: "{{pendingTasks[0].title}}"
-              },
-              storeResultAs: "chatgptReview"
-            },
-            {
-              step: 7,
-              tool: "mcp__ai-gateway__ai_challenge_artifact",
-              params: {
-                projectId,
-                artifactType: "code",
-                artifact: "{{generatedCode}}",
-                taskTitle: "{{pendingTasks[0].title}}"
-              },
-              storeResultAs: "geminiChallenge"
-            },
-            {
-              step: 8,
-              tool: "mcp__project-state__state_complete_execution",
-              params: {
-                executionId: "{{execution.executionId}}",
-                status: "COMPLETED",
-                codeGeneration: "{{generatedCode}}",
-                chatgptReview: "{{chatgptReview}}",
-                geminiChallenge: "{{geminiChallenge}}",
-                chatgptApproved: "{{chatgptReview.approved}}",
-                geminiApproved: "{{geminiChallenge.approved}}",
-                consensusReached: "{{chatgptReview.approved && geminiChallenge.approved}}"
-              },
-              description: "Complete execution with review results"
-            },
-            {
-              step: 9,
-              condition: "consensusReached",
-              tool: "mcp__project-state__state_update_task",
-              params: { taskId: "{{pendingTasks[0].id}}", status: "COMPLETED" },
-              description: "Mark task as COMPLETED if consensus reached",
-              elseAction: {
-                description: "If no consensus, check execution count",
-                condition: "execution.executionNumber < 10",
-                action: "Create new execution and retry (go back to step 3)",
-                maxIterationsAction: "Request human approval for this task"
-              }
+              step: 3,
+              description: "If more batches remain, repeat step 2. If all done, sprint is complete.",
+              action: "Check for remaining PENDING tasks. If none, sprint is complete."
             }
           ],
-          note: "DEVELOPMENT iterations are tracked per-task via state_create_execution, NOT via state_create_iteration"
+          note: "DEVELOPMENT uses parallel batch execution. Each sub-agent works in an isolated worktree. Skills are loaded from docs/skills/*.md (auto-generated during PLANNING->DEVELOPMENT transition via sdlc_generate_skills, can be enhanced manually). Dependency graph determines batch order."
         },
 
         // Development phase complete - all tasks done, advance to TESTING
@@ -810,6 +814,48 @@ server.tool(
             }
           ],
           message: "All 10 development tasks completed. Advancing to TESTING phase for quality gate validation."
+        },
+
+        // Testing phase - bug fix AI review
+        "TESTING_BUG_FIX_REVIEW": {
+          condition: "phaseState.type === 'TESTING' && bugFixCode !== null",
+          action: "REVIEW_BUG_FIX_CLI",
+          description: "When a quality gate fails and code is fixed, trigger AI review on the fix via CLI",
+          steps: [
+            {
+              step: 1,
+              action: "cli_review_chatgpt",
+              command: `echo "Review this bug fix code for correctness, security, and completeness:" && cat {{bugFixFilePath}} | codex exec "Review this bug fix. Check: correctness, no regressions, security. Output JSON: { approved: boolean, issues: [{ severity, description }] }" -m gpt-5.3 --skip-git-repo-check --ephemeral 2>/dev/null`,
+              description: "Get ChatGPT review of bug fix via codex CLI",
+              storeResultAs: "chatgptReview",
+              runInBackground: true
+            },
+            {
+              step: 2,
+              action: "cli_challenge_gemini",
+              command: `(echo "Challenge this bug fix code. Focus on: edge cases, regression risk, security:" && cat {{bugFixFilePath}}) | gemini --model gemini-2.5-pro 2>/dev/null`,
+              description: "Get Gemini challenge of bug fix via gemini CLI",
+              storeResultAs: "geminiChallenge",
+              runInBackground: true
+            },
+            {
+              step: 3,
+              action: "calculate_consensus",
+              description: "Calculate percentage-based consensus locally from review results"
+            },
+            {
+              step: 4,
+              tool: "mcp__project-state__state_record_consensus",
+              params: {
+                projectId,
+                iterationNumber: "{{currentIteration}}",
+                chatgptApproved: "{{consensusResult.chatgptApproved}}",
+                geminiApproved: "{{consensusResult.geminiApproved}}"
+              },
+              description: "Record consensus status for bug fix review"
+            }
+          ],
+          note: "AI review in TESTING phase only runs for bug fix code, not all test code. Uses CLI tools, not MCP."
         }
       },
 
@@ -821,7 +867,9 @@ server.tool(
           "When consensus fails: AUTO-negotiate and AUTO-iterate",
           "Do NOT show options menu - just execute",
           "Do NOT ask 'how to proceed' - follow the branch logic",
-          "ONLY stop for user input when: (1) consensus APPROVED and need human approval, or (2) max iterations with CRITICAL issues"
+          "ONLY stop for user input when: (1) consensus APPROVED and need human approval, or (2) max iterations with CRITICAL issues",
+          "DEVELOPMENT phase: NO per-task AI review - quality gates are sufficient",
+          "TESTING phase: AI review only for bug fix code, not all test code"
         ],
         maxIterations: {
           REQUIREMENTS: 5,
@@ -854,76 +902,48 @@ server.tool(
   ReviewCycleSchema.shape,
   async (params) => {
     const reviewSequence = {
-      description: `AI Review Cycle for ${params.artifactType}`,
+      description: `CLI-based AI Review Cycle for ${params.artifactType}`,
+      method: "CLI_ONLY",
+      note: "All AI reviews run via codex and gemini CLI tools. No MCP AI gateway needed.",
       steps: [
         {
           step: 1,
-          action: "Get artifact content",
+          action: "Get artifact file path from workspace",
           tool: "state_get_artifact",
           params: { projectId: params.projectId, type: params.artifactType.toUpperCase() }
         },
         {
           step: 2,
-          action: "ChatGPT Review",
-          tool: "ai_review_artifact",
-          params: {
-            artifact: "{{artifact_content}}",
-            artifactType: params.artifactType,
-            role: "reviewer"
-          },
-          expectOutput: ["approved", "feedback", "severity"]
+          action: "ChatGPT Review via codex CLI",
+          command: `cat {{artifactFilePath}} | codex exec "You are a senior technical reviewer. Review this ${params.artifactType} document. Evaluate: completeness, clarity, feasibility, consistency, testability. Provide assessment as APPROVED or NEEDS_REVISION with issues by severity." -m gpt-5.3 --skip-git-repo-check --ephemeral 2>/dev/null`,
+          runInBackground: true,
+          storeResultAs: "chatgptReview"
         },
         {
           step: 3,
-          action: "Gemini Challenge",
-          tool: "ai_challenge_artifact",
-          params: {
-            artifact: "{{artifact_content}}",
-            artifactType: params.artifactType,
-            role: "challenger"
-          },
-          expectOutput: ["approved", "challenges", "edge_cases"]
+          action: "Gemini Challenge via gemini CLI",
+          command: `(echo "Challenge this ${params.artifactType} document. Focus on: security, edge cases, scalability, missing requirements, unrealistic assumptions. Provide assessment as APPROVED or NEEDS_REVISION with issues by severity." && cat {{artifactFilePath}}) | gemini --model gemini-2.5-pro 2>/dev/null`,
+          runInBackground: true,
+          storeResultAs: "geminiChallenge"
         },
         {
           step: 4,
-          action: "Record reviews",
-          tool: "state_record_review",
-          params: {
-            projectId: params.projectId,
-            iterationNumber: "{{current_iteration}}",
-            chatgptReview: "{{chatgpt_response}}",
-            geminiChallenge: "{{gemini_response}}"
-          }
+          action: "Calculate consensus locally",
+          description: "Parse review outputs. Calculate percentage-based score: start 100%, deduct per issue (critical -25%, high -10%, medium -5%, low -2%). >=90% + no critical = APPROVED.",
+          storeResultAs: "consensusResult"
         },
         {
           step: 5,
-          action: "Check consensus",
-          tool: "ai_check_consensus",
-          params: {
-            artifact: "{{artifact_content}}",
-            artifactType: params.artifactType,
-            chatgptReview: "{{chatgpt_response}}",
-            geminiChallenge: "{{gemini_response}}"
-          }
-        },
-        {
-          step: 6,
-          action: "Record consensus",
-          tool: "state_record_consensus",
-          params: {
-            projectId: params.projectId,
-            iterationNumber: "{{current_iteration}}",
-            claudeApproved: true,
-            chatgptApproved: "{{chatgpt_approved}}",
-            geminiApproved: "{{gemini_approved}}"
-          }
+          action: "Record reviews and consensus in DB",
+          tool: "state_record_review + state_record_consensus",
+          params: { projectId: params.projectId, iterationNumber: "{{current_iteration}}" }
         }
       ],
-      
+
       outcomeHandling: {
-        "all_approved": "Ready for human approval. Ask user to confirm.",
-        "partial_approval": "Show feedback summary. Ask: `devam` to iterate or `detay` for more info.",
-        "all_rejected": "Major revision needed. Show critical issues."
+        "APPROVED": "Ready for human approval. Ask user to confirm.",
+        "NEEDS_REVISION": "Auto-revise artifact and create new iteration. DO NOT ask user.",
+        "REJECTED": "Major revision needed. Auto-iterate with combined feedback."
       }
     };
 
@@ -1003,6 +1023,181 @@ server.tool(
           success: true,
           message: "Execute sprint summary queries:",
           sprintQuery
+        }, null, 2)
+      }]
+    };
+  }
+);
+
+server.tool(
+  "sdlc_execute_sprint",
+  "Execute a sprint with parallel sub-agents. Resolves task dependencies into batches, matches skills, generates agent directives for parallel execution.",
+  ExecuteSprintSchema.shape,
+  async (params) => {
+    const maxParallel = params.maxParallelAgents ?? 5;
+    const dryRun = params.dryRun ?? false;
+
+    // The directive tells the orchestrating Claude how to:
+    // 1. Get sprint tasks from state
+    // 2. Build dependency graph and resolve batches
+    // 3. Match skills and build agent prompts
+    // 4. Spawn parallel agents per batch
+    const directive = {
+      description: "Parallel Sprint Execution",
+      projectId: params.projectId,
+      sprintNumber: params.sprintNumber || "current",
+      maxParallelAgents: maxParallel,
+      dryRun,
+
+      executionSteps: [
+        {
+          step: 1,
+          action: "GET_SPRINT_TASKS",
+          tool: "mcp__project-state__state_get_tasks",
+          params: { projectId: params.projectId, status: "PENDING" },
+          description: "Get all pending tasks for the sprint",
+          storeResultAs: "pendingTasks"
+        },
+        {
+          step: 2,
+          action: "GET_WORKSPACE",
+          tool: "mcp__dev-tools__dev_get_workspace",
+          params: { projectId: params.projectId },
+          description: "Get project workspace path",
+          storeResultAs: "workspace"
+        },
+        {
+          step: 3,
+          action: "RESOLVE_DEPENDENCY_GRAPH",
+          description: "Build dependency graph from pendingTasks and resolve into parallel batches",
+          algorithm: "Topological sort (Kahn's algorithm) grouping by dependency depth",
+          input: "pendingTasks[].{id, title, dependencies[], estimatedHours, agentType}",
+          output: "executionPlan with batches[], criticalPath, parallelSpeedup",
+          implementation: "Use resolveExecutionPlan() from dependency-graph.ts, then limitParallelism(plan, maxParallel)"
+        },
+        {
+          step: 4,
+          action: "LOAD_SKILLS",
+          description: "Load project skills from docs/skills/*.md",
+          implementation: "Use loadProjectSkills(workspacePath) from skills.ts"
+        },
+        {
+          step: 5,
+          action: "MATCH_SKILLS_AND_BUILD_PROMPTS",
+          description: "For each task, match skills based on agent type + task description, build full agent prompt",
+          implementation: "Use matchSkillsToTask() and buildAgentPrompt() from skills.ts",
+          perTask: {
+            inputs: ["task.id", "task.title", "task.description", "task.agentType", "matchedSkills"],
+            agentContext: "Load from sdlc_get_agent_context(workspacePath, agentType)",
+            output: "Full prompt string for the sub-agent"
+          }
+        },
+        {
+          step: 6,
+          action: "EXECUTE_BATCHES",
+          description: "For each batch in executionPlan, spawn parallel Agent sub-agents",
+          perBatch: {
+            spawnAgents: {
+              method: "Use Agent tool for each task in batch",
+              params: {
+                subagent_type: "general-purpose",
+                run_in_background: true,
+                isolation: "worktree",
+                description: "Dev: {taskTitle (truncated to 30 chars)}",
+                prompt: "{assembled prompt from step 5}"
+              },
+              note: "Launch ALL agents in a SINGLE message for true parallelism"
+            },
+            waitForCompletion: "All agents in batch must complete before proceeding",
+            postBatch: [
+              "6a. For each completed agent: state_update_task(taskId, status: COMPLETED/FAILED)",
+              "6b. For each completed agent: state_complete_execution(executionId, status, codeGeneration)",
+              "6c. Run dev_run_build to verify integration",
+              "6d. Run state_run_quality_gate for L1_TASK_COMPLETION and L2_UNIT_TESTING",
+              "6e. dev_git_commit with batch summary message"
+            ]
+          },
+          repeatUntil: "All batches executed"
+        },
+        {
+          step: 7,
+          action: "SPRINT_COMPLETE",
+          description: "Update sprint status and generate summary",
+          tools: ["state_complete_sprint", "sdlc_sprint"]
+        }
+      ],
+
+      notes: [
+        "Each sub-agent works in an isolated git worktree",
+        "Sub-agents should NOT modify files outside their task scope",
+        "If a task fails, mark it FAILED and continue with remaining batch tasks",
+        "Quality gates run after each batch merge, not per-task",
+        dryRun ? "DRY RUN: Return this plan without executing" : "EXECUTE: Follow the steps above"
+      ]
+    };
+
+    return {
+      content: [{
+        type: "text",
+        text: JSON.stringify({
+          success: true,
+          message: dryRun
+            ? "Sprint execution plan (dry run - not executing):"
+            : "Follow this directive to execute the sprint with parallel agents:",
+          directive
+        }, null, 2)
+      }]
+    };
+  }
+);
+
+server.tool(
+  "sdlc_generate_skills",
+  "Auto-generate skill files from architecture and planning artifacts. Run this after PLANNING phase completes, before DEVELOPMENT begins. Skills provide project-specific patterns and constraints to parallel sub-agents.",
+  GenerateSkillsSchema.shape,
+  async (params) => {
+    const blueprints = generateSkillBlueprints(
+      params.techStack,
+      params.architectureContent,
+      params.epicBreakdownContent
+    );
+
+    if (blueprints.length === 0) {
+      return {
+        content: [{
+          type: "text",
+          text: JSON.stringify({
+            success: false,
+            message: "No skills could be generated from the provided artifacts. Ensure architecture document contains service definitions, tech decisions, and patterns.",
+            hint: "Skills can also be created manually at docs/skills/*.md"
+          }, null, 2)
+        }]
+      };
+    }
+
+    const result = writeSkillFiles(params.workspacePath, blueprints, params.overwrite ?? false);
+
+    return {
+      content: [{
+        type: "text",
+        text: JSON.stringify({
+          success: true,
+          message: `Generated ${result.generated.length} skill files, skipped ${result.skipped.length} existing, ${result.errors.length} errors.`,
+          generated: result.generated,
+          skipped: result.skipped,
+          errors: result.errors,
+          skillsDirectory: `${params.workspacePath}/docs/skills/`,
+          totalBlueprints: blueprints.length,
+          skillSummary: blueprints.map(bp => ({
+            name: bp.name,
+            agentTypes: bp.agentTypes,
+            category: bp.category,
+            patternCount: bp.patterns.length,
+            hasCodeExamples: bp.codeExamples.length > 0,
+            constraintCount: bp.constraints.length,
+          })),
+          nextAction: "Skills are ready. When sdlc_execute_sprint runs, these skills will be automatically loaded and matched to tasks based on agent type and task description.",
+          hint: "Review generated skills and enhance with project-specific code examples and constraints. The auto-generated skills provide a good starting point based on the architecture document."
         }, null, 2)
       }]
     };
@@ -1119,7 +1314,9 @@ REQUIREMENTS → DESIGN → ARCHITECTURE → PLANNING → DEVELOPMENT → TESTIN
       tips: [
         "Her fazda AI consensus gerekli (Claude + ChatGPT + Gemini)",
         "Consensus sonrası human approval istenir",
-        "DEVELOPMENT fazında sprint'ler halinde ilerlenir",
+        "PLANNING -> DEVELOPMENT geçişinde skill dosyaları otomatik oluşturulur (sdlc_generate_skills)",
+        "DEVELOPMENT fazında paralel batch execution ile sprint'ler halinde ilerlenir",
+        "Skill dosyaları docs/skills/*.md altında - architecture doc'tan otomatik üretilir, manuel zenginleştirilebilir",
         "Kısa komutlar kullanabilirsin: d, s, t, f, ?"
       ]
     };
@@ -1212,146 +1409,90 @@ server.tool(
   async (params) => {
     const { projectId, projectName, artifactType, artifactContent, currentPhase, iterationNumber } = params;
 
-    // This returns the sequence of tool calls that MUST be executed
+    // CLI-based review cycle — no MCP AI gateway
     const reviewSequence = {
-      description: "Mandatory AI Review Cycle",
+      description: "Mandatory CLI-based AI Review Cycle",
+      method: "CLI_ONLY",
       enforcement: "All steps must be completed in order. Skipping any step will block phase advancement.",
+
+      cliCommands: {
+        chatgptReview: `cat {{artifactFilePath}} | codex exec "You are a senior technical reviewer. Review this ${artifactType} document for the ${projectName} project (phase: ${currentPhase}). Evaluate: completeness, clarity, feasibility, consistency, testability. Provide assessment as APPROVED or NEEDS_REVISION. List issues with severity (critical/high/medium/low). Be concise." -m gpt-5.3 --skip-git-repo-check --ephemeral 2>/dev/null`,
+        geminiChallenge: `(echo "You are a devil's advocate technical challenger. Challenge this ${artifactType} document for the ${projectName} project (phase: ${currentPhase}). Focus on: security vulnerabilities, edge cases, scalability, missing requirements, unrealistic assumptions. Provide assessment as APPROVED or NEEDS_REVISION. List issues with severity (critical/high/medium/low)." && cat {{artifactFilePath}}) | gemini --model gemini-2.5-pro 2>/dev/null`
+      },
 
       steps: [
         {
           step: 1,
-          name: "ChatGPT Review",
-          tool: "ai_review_artifact",
-          params: {
-            artifact: artifactContent,
-            artifactType,
-            projectId,
-            projectName,
-            phase: currentPhase
-          },
+          name: "ChatGPT Review (codex CLI)",
+          action: "Run cliCommands.chatgptReview as background task",
           mandatory: true,
-          purpose: "Get UX-focused review and improvement suggestions"
+          runInBackground: true,
+          storeResultAs: "chatgptReview"
         },
         {
           step: 2,
-          name: "Gemini Challenge",
-          tool: "ai_challenge_artifact",
-          params: {
-            artifact: artifactContent,
-            artifactType,
-            projectId,
-            projectName,
-            phase: currentPhase,
-            focusAreas: ["security", "edge_cases", "scalability"]
-          },
+          name: "Gemini Challenge (gemini CLI)",
+          action: "Run cliCommands.geminiChallenge as background task",
           mandatory: true,
-          purpose: "Challenge with edge cases and security concerns"
+          runInBackground: true,
+          storeResultAs: "geminiChallenge"
         },
         {
           step: 3,
-          name: "Record Reviews",
-          tool: "state_record_review",
-          params: {
-            projectId,
-            iterationNumber,
-            chatgptReview: "{{STEP_1_RESPONSE}}",
-            geminiChallenge: "{{STEP_2_RESPONSE}}"
-          },
-          mandatory: true,
-          purpose: "Persist review results in database"
+          name: "Wait and Parse Results",
+          action: "Wait for both CLI tasks, parse outputs to extract: approved (boolean), issues (array with severity)",
+          mandatory: true
         },
         {
           step: 4,
-          name: "Check Consensus",
-          tool: "ai_check_consensus",
-          params: {
-            artifact: artifactContent,
-            artifactType,
-            chatgptReview: "{{STEP_1_RESPONSE}}",
-            geminiChallenge: "{{STEP_2_RESPONSE}}"
+          name: "Calculate Consensus (local)",
+          action: "Calculate percentage-based consensus score locally",
+          rules: {
+            startScore: 100,
+            deductions: { critical: -25, high: -10, medium: -5, low: -2 },
+            reviewerPenalty: { oneNotApproved: -10, neitherApproved: -20 },
+            thresholds: { approved: ">=90% AND no critical", rejected: "<50% OR 2+ critical", needsRevision: "everything else" }
           },
           mandatory: true,
-          purpose: "Determine if all AIs approve"
+          storeResultAs: "consensusResult"
         },
         {
           step: 5,
-          name: "Record Consensus",
-          tool: "state_record_consensus",
-          params: {
-            projectId,
-            iterationNumber,
-            claudeApproved: true,
-            chatgptApproved: "{{STEP_4_CHATGPT_APPROVED}}",
-            geminiApproved: "{{STEP_4_GEMINI_APPROVED}}",
-            claudeNotes: "Artifact created and submitted for review",
-            chatgptNotes: "{{STEP_4_CHATGPT_NOTES}}",
-            geminiNotes: "{{STEP_4_GEMINI_NOTES}}"
-          },
-          mandatory: true,
-          purpose: "Record final consensus status"
+          name: "Record in DB",
+          tool: "state_record_review + state_record_consensus",
+          params: { projectId, iterationNumber },
+          mandatory: true
         }
       ],
 
       postConditions: {
         "APPROVED": {
           nextAction: "Auto-advance to next phase or quality gates",
-          message: "✅ AI consensus reached. Proceeding automatically to phase advancement.",
+          message: "AI consensus reached. Proceeding automatically to phase advancement.",
           autoAction: {
-            description: "Consensus approved - proceed automatically without asking user",
             steps: [
               "1. Save the approved artifact if not already saved",
               "2. Call sdlc_validate_advance to check if phase can advance",
-              "3. If all checks pass → call sdlc_next to advance phase",
+              "3. If all checks pass, call sdlc_next to advance phase",
               "4. Human approval will be requested by sdlc_next at phase transition"
             ]
           }
         },
         "NEEDS_REVISION": {
-          nextAction: "Start negotiation - DO NOT ask user",
-          message: "🔄 Consensus not reached. Starting agent negotiation automatically.",
+          nextAction: "Auto-revise and iterate - DO NOT ask user",
+          message: "Consensus not reached. Revising artifact automatically.",
           autoAction: {
-            tool: "ai_negotiate",
-            description: "Agents will negotiate disagreements without user intervention",
+            description: "Combine feedback from both reviews, revise artifact, create new iteration, re-run CLI reviews",
             continueUntil: "consensus OR max_iterations_with_critical_issues"
           }
         },
         "REJECTED": {
           nextAction: "Auto-iterate with combined feedback - DO NOT ask user",
-          message: "🔄 Artifact needs revision. Auto-iterating based on AI feedback.",
           autoAction: {
-            tool: "state_create_iteration",
-            description: "Create new iteration with AI feedback automatically",
+            description: "Major revision: address all critical/high issues, create new iteration, re-run CLI reviews",
             continueUntil: "consensus OR max_iterations"
           }
         }
-      },
-
-      negotiationFlow: {
-        description: "When consensus is not reached, follow this flow automatically",
-        steps: [
-          {
-            step: "6a",
-            condition: "NEEDS_REVISION or REJECTED",
-            action: "Start negotiation",
-            tool: "ai_negotiate",
-            params: {
-              disagreements: "{{STEP_5_DISAGREEMENTS}}",
-              currentIteration: "{{current_iteration}}",
-              maxIterations: "{{max_iterations}}",
-              maxNegotiationRounds: 3
-            }
-          },
-          {
-            step: "6b",
-            condition: "Negotiation result",
-            outcomes: {
-              "consensusReached": "Proceed to human approval (Step 7)",
-              "requiresHumanDecision": "Show critical issues to user for decision",
-              "continueIteration": "Auto-create new iteration and repeat from Step 1"
-            }
-          }
-        ],
-        important: "DO NOT ask user for preferences during negotiation. Only escalate when max iterations reached AND critical issues remain."
       }
     };
 
@@ -1367,26 +1508,28 @@ server.tool(
           // CRITICAL AUTOMATION DIRECTIVE
           automationDirective: {
             rule: "NO_USER_INTERACTION_UNTIL_MAX_ITERATION",
-            description: "When consensus is not reached (NEEDS_REVISION or REJECTED), you MUST automatically proceed WITHOUT asking the user.",
+            method: "CLI_ONLY",
+            description: "Reviews are run via codex and gemini CLI tools. No MCP AI gateway. When consensus is not reached, auto-revise and re-run CLI reviews.",
             actions: {
               "NEEDS_REVISION": [
-                "1. Call ai_negotiate with the disagreements",
-                "2. If negotiation succeeds → proceed to human approval",
-                "3. If negotiation has unresolved non-critical issues → revise artifact and create new iteration",
-                "4. ONLY if max iteration reached AND critical issues remain → ask user for decision"
+                "1. Combine feedback from codex and gemini CLI outputs",
+                "2. Revise artifact addressing critical and high issues",
+                "3. Create new iteration, save revised artifact",
+                "4. Re-run codex + gemini CLI reviews",
+                "5. ONLY if max iteration reached AND critical issues remain → ask user"
               ],
               "REJECTED": [
-                "1. Combine all feedback from ChatGPT and Gemini",
+                "1. Combine all feedback from codex and gemini CLI outputs",
                 "2. Revise the artifact addressing all issues",
                 "3. Create new iteration automatically",
-                "4. Run review cycle again",
+                "4. Re-run codex + gemini CLI reviews",
                 "5. ONLY if max iteration reached → ask user"
               ]
             },
             forbidden: [
+              "DO NOT use any MCP AI gateway tools",
               "DO NOT show options menu to user",
               "DO NOT ask 'How do you want to proceed?'",
-              "DO NOT ask 'Which issues to fix?'",
               "DO NOT wait for user input between iterations"
             ],
             userInteractionAllowed: "ONLY when consensus is APPROVED (for human approval) OR when max iterations reached with unresolved CRITICAL issues"
@@ -1540,9 +1683,9 @@ server.tool(
               instruction: `Execute this task as ${projectAgent.name}. Follow the system prompt above.`
             } : null,
             usage: {
-              description: "Use the systemPrompt as context when calling ai_invoke_chatgpt or when Claude executes the task",
+              description: "Use the systemPrompt when Claude executes the task. Pass via codex CLI 'context' arg for ChatGPT review or gemini CLI for Gemini challenge.",
               example: {
-                aiInvoke: "Pass systemPrompt as 'context' parameter",
+                codexCLI: "codex exec \"{{systemPrompt}}\n\n{{task}}\" --skip-git-repo-check --ephemeral",
                 claudeExecution: "Apply the systemPrompt instructions directly"
               }
             }
@@ -2054,7 +2197,7 @@ async function main() {
   await server.connect(transport);
 
   console.error("SDLC Orchestrator MCP Server started");
-  console.error("Tools: sdlc_init, sdlc_status, sdlc_continue, sdlc_review, sdlc_sprint, sdlc_next, sdlc_help, sdlc_validate_advance, sdlc_run_ai_review, sdlc_get_agents, sdlc_get_agent_context, sdlc_validate_agents, sdlc_generate_docs, sdlc_generate_changelog, sdlc_rollback, sdlc_check_deployment_health");
+  console.error("Tools: sdlc_init, sdlc_status, sdlc_continue, sdlc_review, sdlc_sprint, sdlc_next, sdlc_help, sdlc_validate_advance, sdlc_run_ai_review, sdlc_get_agents, sdlc_get_agent_context, sdlc_validate_agents, sdlc_generate_docs, sdlc_generate_changelog, sdlc_generate_skills, sdlc_execute_sprint, sdlc_rollback, sdlc_check_deployment_health");
 }
 
 main().catch((error) => {

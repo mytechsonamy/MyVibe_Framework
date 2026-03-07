@@ -123,6 +123,12 @@ server.tool(
         };
       }
 
+      // Determine enabled phases (default: all)
+      const allPhaseTypes = Object.keys(PHASE_CONFIGS) as PhaseType[];
+      const enabledPhases = params.enabledPhases
+        ? params.enabledPhases.filter(p => allPhaseTypes.includes(p as PhaseType))
+        : allPhaseTypes.map(p => p as string);
+
       const project = await db.project.create({
         data: {
           name: params.name,
@@ -133,6 +139,7 @@ server.tool(
           existingRepoPath: params.existingRepoPath,
           analyzedTechStack: [], // Will be populated by brownfield analysis
           ownerId: params.ownerId, // Owner user ID for multi-tenant support
+          enabledPhases: enabledPhases,
           // Create all phases upfront
           phases: {
             create: Object.keys(PHASE_CONFIGS).map(type => ({
@@ -451,12 +458,20 @@ server.tool(
       const db = getDb();
       const project = await db.project.findUnique({ where: { id: params.projectId } });
 
-      const phase = await db.phase.update({
+      const phase = await db.phase.upsert({
         where: { projectId_type: { projectId: params.projectId, type: params.phaseType } },
-        data: {
+        update: {
           status: "IN_PROGRESS",
           startedAt: new Date(),
           currentIteration: 1
+        },
+        create: {
+          projectId: params.projectId,
+          type: params.phaseType,
+          status: "IN_PROGRESS",
+          startedAt: new Date(),
+          currentIteration: 1,
+          maxIterations: 10
         }
       });
 
@@ -534,8 +549,11 @@ server.tool(
         };
       }
 
-      // Determine next phase
-      const phaseOrder: PhaseType[] = ["REQUIREMENTS", "ARCHITECTURE", "PLANNING", "DEVELOPMENT", "TESTING", "DEPLOYMENT"];
+      // Determine next phase using project's enabledPhases (or default order)
+      const defaultPhaseOrder: PhaseType[] = ["REQUIREMENTS", "DESIGN", "ARCHITECTURE", "PLANNING", "DEVELOPMENT", "TESTING", "DEPLOYMENT"];
+      const phaseOrder = (project.enabledPhases && project.enabledPhases.length > 0)
+        ? project.enabledPhases as PhaseType[]
+        : defaultPhaseOrder;
       const currentIndex = phaseOrder.indexOf(project.currentPhaseType);
       const nextPhase = phaseOrder[currentIndex + 1];
 
@@ -573,9 +591,10 @@ server.tool(
         data: { status: "COMPLETED", completedAt: new Date() }
       });
 
-      await db.phase.update({
+      await db.phase.upsert({
         where: { projectId_type: { projectId: params.projectId, type: nextPhase } },
-        data: { status: "IN_PROGRESS", startedAt: new Date(), currentIteration: 1 }
+        update: { status: "IN_PROGRESS", startedAt: new Date(), currentIteration: 1 },
+        create: { projectId: params.projectId, type: nextPhase, status: "IN_PROGRESS", startedAt: new Date(), currentIteration: 1, maxIterations: 10 }
       });
 
       await db.project.update({
@@ -902,52 +921,40 @@ server.tool(
 
       const aiReviewHooks = requiresAIReview ? {
         autoExecute: true,
-        description: "MANDATORY: Run AI review cycle automatically after iteration creation",
+        method: "CLI_ONLY",
+        description: "MANDATORY: Run AI review cycle via CLI tools (codex + gemini) after iteration creation",
         steps: [
           {
             step: 1,
-            tool: "mcp__ai-gateway__ai_review_artifact",
-            params: {
-              projectId: params.projectId,
-              artifactType: phase.type.toLowerCase(),
-              content: params.claudeOutput
-            },
+            action: "cli_review_chatgpt",
+            command: `cat {{artifactFilePath}} | codex exec "Review this ${phase.type.toLowerCase()} document. Evaluate: completeness, clarity, feasibility, consistency, testability. Output: APPROVED or NEEDS_REVISION with issues by severity." --skip-git-repo-check --ephemeral 2>/dev/null`,
+            description: "Get ChatGPT review via codex CLI (run as background task)",
             storeResultAs: "chatgptReview",
-            description: "Get ChatGPT review"
+            runInBackground: true
           },
           {
             step: 2,
-            tool: "mcp__ai-gateway__ai_challenge_artifact",
-            params: {
-              projectId: params.projectId,
-              artifactType: phase.type.toLowerCase(),
-              content: params.claudeOutput,
-              chatgptReview: "{{chatgptReview}}"
-            },
+            action: "cli_challenge_gemini",
+            command: `(echo "Challenge this ${phase.type.toLowerCase()} document. Focus on: security, edge cases, scalability, missing requirements. Output: APPROVED or NEEDS_REVISION with issues by severity." && cat {{artifactFilePath}}) | gemini --model gemini-2.0-flash 2>/dev/null`,
+            description: "Get Gemini challenge via gemini CLI (run as background task)",
             storeResultAs: "geminiChallenge",
-            description: "Get Gemini challenge"
+            runInBackground: true
           },
           {
             step: 3,
+            action: "calculate_consensus",
+            description: "Calculate percentage-based consensus locally. >=90% + no critical = APPROVED, <50% or 2+ critical = REJECTED, else NEEDS_REVISION."
+          },
+          {
+            step: 4,
             tool: "mcp__project-state__state_record_review",
             params: {
               projectId: params.projectId,
               iterationNumber: nextNumber,
-              chatgptReview: "{{chatgptReview.review}}",
-              geminiChallenge: "{{geminiChallenge.challenge}}"
-            },
-            description: "Record reviews in state"
-          },
-          {
-            step: 4,
-            tool: "mcp__ai-gateway__ai_check_consensus",
-            params: {
-              projectId: params.projectId,
               chatgptReview: "{{chatgptReview}}",
               geminiChallenge: "{{geminiChallenge}}"
             },
-            storeResultAs: "consensusResult",
-            description: "Check if consensus is reached"
+            description: "Record reviews in state"
           },
           {
             step: 5,
@@ -955,8 +962,8 @@ server.tool(
             params: {
               projectId: params.projectId,
               iterationNumber: nextNumber,
-              consensusStatus: "{{consensusResult.consensus.status}}",
-              summary: "{{consensusResult.consensus.summary}}"
+              consensusStatus: "{{consensusResult.status}}",
+              summary: "{{consensusResult.summary}}"
             },
             description: "Record consensus status"
           }
@@ -967,25 +974,18 @@ server.tool(
           params: { projectId: params.projectId }
         },
         onConsensusNeedsRevision: {
-          description: "If NEEDS_REVISION, auto-negotiate and create new iteration",
+          description: "If NEEDS_REVISION, auto-revise artifact and create new iteration",
           autoRetry: true,
           maxRetries: phase.maxIterations - nextNumber,
           steps: [
             {
-              tool: "mcp__ai-gateway__ai_negotiate",
-              params: {
-                projectId: params.projectId,
-                chatgptReview: "{{chatgptReview}}",
-                geminiChallenge: "{{geminiChallenge}}",
-                currentContent: params.claudeOutput
-              },
-              storeResultAs: "negotiationResult"
+              action: "Combine feedback from codex and gemini CLI outputs, revise artifact addressing critical/high issues"
             },
             {
               tool: "mcp__project-state__state_create_iteration",
               params: {
                 projectId: params.projectId,
-                claudeOutput: "{{negotiationResult.revisedContent}}"
+                claudeOutput: "{{revisedContent}}"
               },
               description: "Create new iteration with revised content"
             }
@@ -3673,6 +3673,20 @@ server.tool(
         file_changes_count: execution.fileChanges.length,
         message: `Execution #${executionData.executionNumber} ${params.status}: ${executionData.task.title}`
       });
+
+      // 📊 LOG: Also emit consensus_reached event for dashboard tracking
+      if (params.consensusReached) {
+        logger.logConsensusReached(
+          executionData.task.phase.project.id,
+          executionData.task.phase.project.name,
+          executionData.task.phase.type,
+          executionData.executionNumber,
+          'APPROVED',
+          true, // Claude approved (implicit - code was generated)
+          params.chatgptApproved ?? false,
+          params.geminiApproved ?? false
+        );
+      }
 
       return {
         content: [{

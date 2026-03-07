@@ -23,7 +23,7 @@ npm run build
 
 Create `.env` file:
 ```bash
-WORKSPACE_ROOT=/Users/musti/Projects/SDLC_Projects
+WORKSPACE_ROOT=/Users/musti/Documents/Projects
 ```
 
 ## Available Tools (19 total)
@@ -74,7 +74,7 @@ Add to `claude_desktop_config.json`:
       "command": "node",
       "args": ["/path/to/dev-tools-mcp-server/dist/index.js"],
       "env": {
-        "WORKSPACE_ROOT": "/Users/musti/Projects/SDLC_Projects"
+        "WORKSPACE_ROOT": "/Users/musti/Documents/Projects"
       }
     }
   }

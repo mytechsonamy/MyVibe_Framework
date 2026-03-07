@@ -39,3 +39,9 @@ coverage/
 # Temporary files
 tmp/
 temp/
+
+# Claude Code
+.claude/
+
+# Third-party MCP servers
+claude-talk-to-figma-mcp/

@@ -32,6 +32,7 @@ export enum ResponseFormat {
 
 // AI Provider types
 export enum AIProvider {
+  CLAUDE = "claude",
   CHATGPT = "chatgpt",
   GEMINI = "gemini"
 }
@@ -133,6 +134,16 @@ export interface NegotiationResult {
   requiresHumanDecision: boolean;
   humanDecisionItems: DisagreementItem[];
   summary: string;
+}
+
+// Compatibility score for percentage-based consensus
+export interface CompatibilityScore {
+  percentage: number;        // 0-100
+  hasCriticalIssues: boolean;
+  criticalIssueCount: number;
+  highIssueCount: number;
+  mediumIssueCount: number;
+  lowIssueCount: number;
 }
 
 // Artifact types that can be reviewed

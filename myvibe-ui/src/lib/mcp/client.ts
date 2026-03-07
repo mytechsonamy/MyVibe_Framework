@@ -66,20 +66,29 @@ export async function getMCPClient(serverName: MCPServerName): Promise<Client> {
   return client;
 }
 
+// Longer timeout for AI gateway operations (AI calls can take 2+ minutes)
+const AI_GATEWAY_TIMEOUT_MS = 180000; // 3 minutes
+const DEFAULT_TIMEOUT_MS = 60000; // 1 minute
+
 /**
  * Call an MCP tool
  */
 export async function callMCPTool<T = unknown>(
   serverName: MCPServerName,
   toolName: string,
-  args: Record<string, unknown>
+  args: Record<string, unknown>,
+  options?: { timeout?: number }
 ): Promise<T> {
   const client = await getMCPClient(serverName);
+
+  // Use longer timeout for AI gateway operations
+  const timeout = options?.timeout ??
+    (serverName === 'ai-gateway' ? AI_GATEWAY_TIMEOUT_MS : DEFAULT_TIMEOUT_MS);
 
   const result = await client.callTool({
     name: toolName,
     arguments: args,
-  });
+  }, undefined, { timeout });
 
   // Parse the result - handle MCP SDK type variations
   const content = result.content as Array<{ type: string; text?: string }> | undefined;

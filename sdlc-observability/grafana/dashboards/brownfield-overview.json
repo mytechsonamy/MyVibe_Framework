@@ -307,7 +307,7 @@
         "query": "(event_type:context_plan_created OR event_type:context_retrieved OR event_type:repo_indexing_completed OR event_type:impact_analysis) AND project_name:(${project})",
         "metrics": [{ "id": "1", "type": "count" }],
         "bucketAggs": [
-          { "id": "2", "field": "event_type.keyword", "type": "terms", "settings": { "order": "desc", "orderBy": "_count", "size": "10" } },
+          { "id": "2", "field": "event_type", "type": "terms", "settings": { "order": "desc", "orderBy": "_count", "size": "10" } },
           { "id": "3", "field": "@timestamp", "type": "date_histogram", "settings": { "interval": "auto" } }
         ],
         "timeField": "@timestamp"
@@ -331,7 +331,7 @@
         "query": "event_type:impact_analysis AND project_name:(${project})",
         "metrics": [{ "id": "1", "type": "count" }],
         "bucketAggs": [
-          { "id": "2", "field": "risk_level.keyword", "type": "terms", "settings": { "order": "desc", "orderBy": "_count", "size": "10" } }
+          { "id": "2", "field": "risk_level", "type": "terms", "settings": { "order": "desc", "orderBy": "_count", "size": "10" } }
         ],
         "timeField": "@timestamp"
       }],

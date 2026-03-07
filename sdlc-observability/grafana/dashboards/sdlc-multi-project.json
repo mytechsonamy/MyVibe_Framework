@@ -51,7 +51,7 @@
       "targets": [{
         "refId": "A",
         "query": "event_type:project_created",
-        "metrics": [{ "id": "1", "type": "cardinality", "field": "project_name.keyword" }],
+        "metrics": [{ "id": "1", "type": "cardinality", "field": "project_name" }],
         "bucketAggs": [
           { "id": "2", "field": "@timestamp", "type": "date_histogram", "settings": { "interval": "1d", "min_doc_count": "0" } }
         ],
@@ -120,7 +120,7 @@
       "options": { "colorMode": "value", "graphMode": "none", "justifyMode": "auto", "orientation": "auto", "reduceOptions": { "calcs": ["mean"], "fields": "", "values": false }, "textMode": "auto", "showPercentChange": false },
       "targets": [{
         "refId": "A",
-        "query": "event_type:consensus_reached AND consensus_status:APPROVED",
+        "query": "(event_type:consensus_reached AND consensus_status:APPROVED) OR (event_type:execution_completed AND consensus_reached:true)",
         "metrics": [{ "id": "1", "type": "count" }],
         "bucketAggs": [
           { "id": "2", "field": "@timestamp", "type": "date_histogram", "settings": { "interval": "1d", "min_doc_count": "0" } }
@@ -129,7 +129,7 @@
       },
       {
         "refId": "B",
-        "query": "event_type:consensus_reached",
+        "query": "(event_type:consensus_reached OR (event_type:execution_completed AND consensus_reached:*))",
         "metrics": [{ "id": "1", "type": "count" }],
         "bucketAggs": [
           { "id": "2", "field": "@timestamp", "type": "date_histogram", "settings": { "interval": "1d", "min_doc_count": "0" } }
@@ -279,7 +279,7 @@
         "query": "event_type:phase_status",
         "metrics": [{ "id": "1", "type": "count" }],
         "bucketAggs": [
-          { "id": "2", "field": "phase.keyword", "type": "terms", "settings": { "order": "desc", "orderBy": "_count", "size": "6" } }
+          { "id": "2", "field": "phase", "type": "terms", "settings": { "order": "desc", "orderBy": "_count", "size": "6" } }
         ],
         "timeField": "@timestamp"
       }],
@@ -318,7 +318,7 @@
         "query": "_exists_:project_name",
         "metrics": [{ "id": "1", "type": "count" }],
         "bucketAggs": [
-          { "id": "2", "field": "project_name.keyword", "type": "terms", "settings": { "order": "desc", "orderBy": "_count", "size": "20" } },
+          { "id": "2", "field": "project_name", "type": "terms", "settings": { "order": "desc", "orderBy": "_count", "size": "20" } },
           { "id": "3", "field": "@timestamp", "type": "date_histogram", "settings": { "interval": "1d", "min_doc_count": "0" } }
         ],
         "timeField": "@timestamp"
@@ -360,7 +360,7 @@
         "query": "event_type:task_completed",
         "metrics": [{ "id": "1", "type": "count" }],
         "bucketAggs": [
-          { "id": "2", "field": "project_name.keyword", "type": "terms", "settings": { "order": "desc", "orderBy": "_count", "size": "10" } },
+          { "id": "2", "field": "project_name", "type": "terms", "settings": { "order": "desc", "orderBy": "_count", "size": "10" } },
           { "id": "3", "field": "@timestamp", "type": "date_histogram", "settings": { "interval": "1d", "min_doc_count": "0" } }
         ],
         "timeField": "@timestamp"
@@ -401,7 +401,7 @@
         "query": "event_type:quality_gate",
         "metrics": [{ "id": "1", "type": "avg", "field": "quality_gate_passed" }],
         "bucketAggs": [
-          { "id": "2", "field": "project_name.keyword", "type": "terms", "settings": { "order": "desc", "orderBy": "_count", "size": "10" } }
+          { "id": "2", "field": "project_name", "type": "terms", "settings": { "order": "desc", "orderBy": "_count", "size": "10" } }
         ],
         "timeField": "@timestamp"
       }],
@@ -421,7 +421,7 @@
       },
       "targets": [{
         "refId": "A",
-        "query": "event_type:(project_created OR phase_transition OR consensus_reached OR human_approval OR sprint_completed)",
+        "query": "event_type:(project_created OR phase_transition OR consensus_reached OR human_approval OR sprint_completed OR execution_completed)",
         "metrics": [{ "id": "1", "type": "logs", "settings": { "limit": "100" } }],
         "bucketAggs": [
           { "id": "2", "field": "@timestamp", "type": "date_histogram", "settings": { "interval": "1d", "min_doc_count": "0" } }
@@ -584,7 +584,7 @@
         "query": "(event_type:context_plan_created OR event_type:repo_indexing_completed OR event_type:impact_analysis OR event_type:hotspot_detected)",
         "metrics": [{ "id": "1", "type": "count" }],
         "bucketAggs": [
-          { "id": "2", "field": "project_name.keyword", "type": "terms", "settings": { "order": "desc", "orderBy": "_count", "size": "10" } },
+          { "id": "2", "field": "project_name", "type": "terms", "settings": { "order": "desc", "orderBy": "_count", "size": "10" } },
           { "id": "3", "field": "@timestamp", "type": "date_histogram", "settings": { "interval": "1d", "min_doc_count": "0" } }
         ],
         "timeField": "@timestamp"

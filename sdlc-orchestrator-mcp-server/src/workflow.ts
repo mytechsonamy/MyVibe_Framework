@@ -34,6 +34,7 @@ export interface PhaseConfig {
   exitCriteria: string[];
   nextPhase: PhaseType | null;
   toolsUsed: string[];
+  executionModel?: "SEQUENTIAL" | "PARALLEL_BATCH";
 }
 
 export const PHASE_CONFIGS: Record<PhaseType, PhaseConfig> = {
@@ -57,8 +58,8 @@ export const PHASE_CONFIGS: Record<PhaseType, PhaseConfig> = {
     toolsUsed: [
       "state_create_iteration",
       "state_save_artifact",
-      "ai_review_artifact",
-      "ai_challenge_artifact",
+      "cli_review_chatgpt (codex CLI)",
+      "cli_challenge_gemini (gemini CLI)",
       "state_record_consensus",
       "dev_file_write",
       "dev_git_commit"
@@ -95,8 +96,8 @@ export const PHASE_CONFIGS: Record<PhaseType, PhaseConfig> = {
       "design_review_accessibility",
       "design_review_consistency",
       "design_generate_component_map",
-      "ai_review_artifact",
-      "ai_challenge_artifact",
+      "cli_review_chatgpt (codex CLI)",
+      "cli_challenge_gemini (gemini CLI)",
       "state_record_consensus",
       "state_save_artifact",
       "dev_file_write",
@@ -127,8 +128,8 @@ export const PHASE_CONFIGS: Record<PhaseType, PhaseConfig> = {
       "state_get_artifact",
       "state_create_iteration",
       "state_save_artifact",
-      "ai_review_artifact",
-      "ai_challenge_artifact",
+      "cli_review_chatgpt (codex CLI)",
+      "cli_challenge_gemini (gemini CLI)",
       "state_record_consensus",
       "dev_file_write",
       "dev_git_commit"
@@ -158,8 +159,8 @@ export const PHASE_CONFIGS: Record<PhaseType, PhaseConfig> = {
       "state_register_agent",
       "state_create_task",
       "state_save_artifact",
-      "ai_review_artifact",
-      "ai_challenge_artifact",
+      "cli_review_chatgpt (codex CLI)",
+      "cli_challenge_gemini (gemini CLI)",
       "state_record_consensus",
       "dev_file_write",
       "dev_git_commit"
@@ -184,13 +185,19 @@ export const PHASE_CONFIGS: Record<PhaseType, PhaseConfig> = {
     toolsUsed: [
       "state_get_tasks",
       "state_update_task",
+      "state_create_execution",
+      "state_complete_execution",
       "state_run_quality_gate",
+      "sdlc_execute_sprint",
+      "sdlc_get_agent_context",
       "dev_file_write",
       "dev_file_read",
       "dev_git_commit",
       "dev_run_build",
+      "dev_run_tests",
       "dev_exec_command"
-    ]
+    ],
+    executionModel: "PARALLEL_BATCH"
   },
   TESTING: {
     type: "TESTING",
@@ -207,7 +214,8 @@ export const PHASE_CONFIGS: Record<PhaseType, PhaseConfig> = {
       "Integration tests passing",
       "E2E tests passing",
       "Performance targets met",
-      "Security scan clean"
+      "Security scan clean",
+      "Bug fix code reviewed by AI (if applicable)"
     ],
     nextPhase: "DEPLOYMENT",
     toolsUsed: [
@@ -216,7 +224,10 @@ export const PHASE_CONFIGS: Record<PhaseType, PhaseConfig> = {
       "dev_run_tests",
       "dev_exec_command",
       "dev_file_write",
-      "dev_git_commit"
+      "dev_git_commit",
+      "cli_review_chatgpt (codex CLI)",
+      "cli_challenge_gemini (gemini CLI)",
+      "state_record_consensus"
     ]
   },
   DEPLOYMENT: {
@@ -251,13 +262,17 @@ export const PHASE_CONFIGS: Record<PhaseType, PhaseConfig> = {
 export interface SprintConfig {
   maxTasksPerSprint: number;
   maxHoursPerSprint: number;
+  maxParallelAgents: number;
   qualityGatesRequired: string[];
+  batchIntegrationRequired: boolean;
 }
 
 export const SPRINT_CONFIG: SprintConfig = {
   maxTasksPerSprint: 10,
   maxHoursPerSprint: 40,
-  qualityGatesRequired: ["L1_TASK_COMPLETION", "L2_UNIT_TESTING"]
+  maxParallelAgents: 5,
+  qualityGatesRequired: ["L1_TASK_COMPLETION", "L2_UNIT_TESTING"],
+  batchIntegrationRequired: true
 };
 
 // Command shortcuts mapping

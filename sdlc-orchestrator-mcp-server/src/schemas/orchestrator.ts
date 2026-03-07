@@ -17,7 +17,12 @@ export const InitProjectSchema = z.object({
   // Project type - GREENFIELD for new projects, BROWNFIELD for existing codebases
   type: ProjectTypeSchema.optional().default("GREENFIELD").describe("Project type: GREENFIELD for new projects, BROWNFIELD for existing codebases"),
   // Brownfield-specific: path to existing repository
-  existingRepoPath: z.string().optional().describe("Path to existing repository (required for BROWNFIELD projects)")
+  existingRepoPath: z.string().optional().describe("Path to existing repository (required for BROWNFIELD projects)"),
+  // Configurable phase selection
+  phases: z.array(z.enum([
+    "REQUIREMENTS", "DESIGN", "ARCHITECTURE", "PLANNING",
+    "DEVELOPMENT", "TESTING", "DEPLOYMENT"
+  ])).optional().describe("Phases to include (default: all). E.g., ['REQUIREMENTS', 'ARCHITECTURE'] for analysis only")
 }).strict();
 
 // Get comprehensive project status
@@ -199,6 +204,24 @@ export const CheckDeploymentHealthSchema = z.object({
   healthEndpoint: z.string().optional().describe("Health endpoint URL (required if 'health_endpoint' in checks)")
 }).strict();
 
+// Generate skill files from architecture + planning artifacts
+export const GenerateSkillsSchema = z.object({
+  projectId: z.string().uuid().describe("Project UUID"),
+  workspacePath: z.string().describe("Project workspace path"),
+  techStack: z.array(z.string()).describe("Project tech stack (e.g., ['nestjs', 'postgresql', 'react'])"),
+  architectureContent: z.string().describe("Architecture document content (markdown)"),
+  epicBreakdownContent: z.string().optional().describe("Epic breakdown content (markdown) for task-specific skill hints"),
+  overwrite: z.boolean().default(false).describe("If true, overwrite existing skill files. Default: skip existing.")
+}).strict();
+
+// Execute sprint with parallel sub-agents
+export const ExecuteSprintSchema = z.object({
+  projectId: z.string().uuid().describe("Project UUID"),
+  sprintNumber: z.number().int().min(1).optional().describe("Sprint number to execute (default: current active sprint)"),
+  maxParallelAgents: z.number().int().min(1).max(10).default(5).describe("Max concurrent sub-agents per batch (default: 5)"),
+  dryRun: z.boolean().default(false).describe("If true, return execution plan without spawning agents")
+}).strict();
+
 // Export types
 export type InitProjectInput = z.infer<typeof InitProjectSchema>;
 export type StatusInput = z.infer<typeof StatusSchema>;
@@ -209,3 +232,5 @@ export type ParseCommandInput = z.infer<typeof ParseCommandSchema>;
 export type NextActionInput = z.infer<typeof NextActionSchema>;
 export type RollbackInput = z.infer<typeof RollbackSchema>;
 export type CheckDeploymentHealthInput = z.infer<typeof CheckDeploymentHealthSchema>;
+export type ExecuteSprintInput = z.infer<typeof ExecuteSprintSchema>;
+export type GenerateSkillsInput = z.infer<typeof GenerateSkillsSchema>;

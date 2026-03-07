@@ -195,6 +195,7 @@ model Project {
   // Configuration
   maxIterationsPerPhase Int @default(5)
   techStack             String[] // e.g., ["dotnet", "react", "postgresql"]
+  enabledPhases         String[] // Which phases are active, e.g., ["REQUIREMENTS", "ARCHITECTURE"]
 
   // Current state
   currentPhaseType PhaseType @default(REQUIREMENTS)

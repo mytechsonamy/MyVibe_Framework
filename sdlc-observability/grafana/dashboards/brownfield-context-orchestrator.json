@@ -148,7 +148,7 @@
         "query": "event_type:context_plan_created AND project_name:(${project})",
         "metrics": [{ "id": "1", "type": "count" }],
         "bucketAggs": [
-          { "id": "2", "field": "context_strategy.keyword", "type": "terms", "settings": { "order": "desc", "orderBy": "_count", "size": "10" } }
+          { "id": "2", "field": "context_strategy", "type": "terms", "settings": { "order": "desc", "orderBy": "_count", "size": "10" } }
         ],
         "timeField": "@timestamp"
       }],

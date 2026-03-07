@@ -36,6 +36,7 @@ export interface AgentDefinition {
   name: string;
   description: string;
   capabilities: string[];
+  skills: string[];
   phases: PhaseType[];
   qualityGates: string[];
   toolsUsed: string[];
@@ -57,13 +58,14 @@ export const AGENT_REGISTRY: Record<AgentType, AgentDefinition> = {
       "Create requirements traceability matrix",
       "Identify edge cases and constraints"
     ],
+    skills: ["requirements-gathering", "user-story-writing"],
     phases: ["REQUIREMENTS"],
     qualityGates: [],
     toolsUsed: [
       "state_save_artifact",
       "dev_file_write",
-      "ai_review_artifact",
-      "ai_challenge_artifact"
+      "cli_review_chatgpt (codex CLI)",
+      "cli_challenge_gemini (gemini CLI)"
     ]
   },
 
@@ -81,6 +83,7 @@ export const AGENT_REGISTRY: Record<AgentType, AgentDefinition> = {
       "Define design tokens (colors, typography, spacing)",
       "Create interactive prototypes"
     ],
+    skills: ["wireframe-design", "component-library", "design-tokens"],
     phases: ["DESIGN"],
     qualityGates: [],
     toolsUsed: [
@@ -106,6 +109,7 @@ export const AGENT_REGISTRY: Record<AgentType, AgentDefinition> = {
       "Create user journey maps",
       "Conduct accessibility reviews"
     ],
+    skills: ["user-flow-design", "accessibility-review"],
     phases: ["DESIGN"],
     qualityGates: [],
     toolsUsed: [
@@ -132,13 +136,14 @@ export const AGENT_REGISTRY: Record<AgentType, AgentDefinition> = {
       "Plan integration patterns",
       "Evaluate technology trade-offs"
     ],
+    skills: ["system-architecture", "api-design", "data-modeling"],
     phases: ["ARCHITECTURE"],
     qualityGates: [],
     toolsUsed: [
       "state_save_artifact",
       "dev_file_write",
-      "ai_review_artifact",
-      "ai_challenge_artifact"
+      "cli_review_chatgpt (codex CLI)",
+      "cli_challenge_gemini (gemini CLI)"
     ]
   },
 
@@ -157,6 +162,7 @@ export const AGENT_REGISTRY: Record<AgentType, AgentDefinition> = {
       "Plan sprint capacity and velocity",
       "Create parallel execution paths"
     ],
+    skills: ["sprint-planning", "task-decomposition"],
     phases: ["PLANNING"],
     qualityGates: [],
     toolsUsed: [
@@ -181,6 +187,12 @@ export const AGENT_REGISTRY: Record<AgentType, AgentDefinition> = {
       "Authentication/Authorization (JWT, OAuth)",
       "Background services and workers",
       "Unit test implementation (xUnit)"
+    ],
+    skills: [
+      "aspnet-core-api",
+      "entity-framework",
+      "dependency-injection",
+      "xunit-testing"
     ],
     phases: ["DEVELOPMENT"],
     qualityGates: ["L1_TASK_COMPLETION", "L2_UNIT_TESTING"],
@@ -207,6 +219,13 @@ export const AGENT_REGISTRY: Record<AgentType, AgentDefinition> = {
       "Worker threads and async patterns",
       "Jest unit testing"
     ],
+    skills: [
+      "nestjs-service-creation",
+      "prisma-schema-design",
+      "kafka-consumer-producer",
+      "redis-caching-patterns",
+      "jest-unit-testing"
+    ],
     phases: ["DEVELOPMENT"],
     qualityGates: ["L1_TASK_COMPLETION", "L2_UNIT_TESTING"],
     toolsUsed: [
@@ -231,6 +250,12 @@ export const AGENT_REGISTRY: Record<AgentType, AgentDefinition> = {
       "JWT authentication",
       "Celery task queues",
       "Pytest unit testing"
+    ],
+    skills: [
+      "fastapi-development",
+      "sqlalchemy-models",
+      "pytest-testing",
+      "celery-task-queues"
     ],
     phases: ["DEVELOPMENT"],
     qualityGates: ["L1_TASK_COMPLETION", "L2_UNIT_TESTING"],
@@ -260,6 +285,12 @@ export const AGENT_REGISTRY: Record<AgentType, AgentDefinition> = {
       "Responsive design with Tailwind",
       "React Testing Library tests"
     ],
+    skills: [
+      "react-component-development",
+      "tailwind-styling",
+      "react-query-data-fetching",
+      "react-testing-library"
+    ],
     phases: ["DEVELOPMENT"],
     qualityGates: ["L1_TASK_COMPLETION", "L2_UNIT_TESTING"],
     toolsUsed: [
@@ -285,6 +316,11 @@ export const AGENT_REGISTRY: Record<AgentType, AgentDefinition> = {
       "Tailwind CSS styling",
       "Vitest unit testing"
     ],
+    skills: [
+      "vue-composition-api",
+      "pinia-state-management",
+      "vitest-testing"
+    ],
     phases: ["DEVELOPMENT"],
     qualityGates: ["L1_TASK_COMPLETION", "L2_UNIT_TESTING"],
     toolsUsed: [
@@ -309,6 +345,11 @@ export const AGENT_REGISTRY: Record<AgentType, AgentDefinition> = {
       "Angular forms and validation",
       "Angular Material UI",
       "Jasmine/Karma testing"
+    ],
+    skills: [
+      "angular-component-architecture",
+      "rxjs-reactive-programming",
+      "ngrx-state-management"
     ],
     phases: ["DEVELOPMENT"],
     qualityGates: ["L1_TASK_COMPLETION", "L2_UNIT_TESTING"],
@@ -338,6 +379,12 @@ export const AGENT_REGISTRY: Record<AgentType, AgentDefinition> = {
       "Data seeding scripts",
       "Backup and recovery procedures"
     ],
+    skills: [
+      "postgresql-schema-design",
+      "prisma-migrations",
+      "rls-tenant-isolation",
+      "index-optimization"
+    ],
     phases: ["DEVELOPMENT"],
     qualityGates: ["L1_TASK_COMPLETION"],
     toolsUsed: [
@@ -361,6 +408,12 @@ export const AGENT_REGISTRY: Record<AgentType, AgentDefinition> = {
       "Infrastructure as Code (Terraform)",
       "Monitoring and alerting setup",
       "Environment configuration"
+    ],
+    skills: [
+      "docker-containerization",
+      "kubernetes-manifests",
+      "github-actions-ci",
+      "terraform-iac"
     ],
     phases: ["DEPLOYMENT"],
     qualityGates: [],
@@ -387,12 +440,13 @@ export const AGENT_REGISTRY: Record<AgentType, AgentDefinition> = {
       "Security headers configuration",
       "Penetration testing coordination"
     ],
+    skills: ["security-review", "owasp-assessment", "secrets-management"],
     phases: ["TESTING", "DEPLOYMENT"],
     qualityGates: ["L6_SECURITY_SCAN"],
     toolsUsed: [
       "dev_exec_command",
       "state_run_quality_gate",
-      "ai_review_artifact"
+      "cli_review_chatgpt (codex CLI)"
     ]
   },
 
@@ -411,6 +465,7 @@ export const AGENT_REGISTRY: Record<AgentType, AgentDefinition> = {
       "Parameterized testing",
       "Test fixtures and factories"
     ],
+    skills: ["unit-testing", "mocking-stubbing", "tdd"],
     phases: ["DEVELOPMENT", "TESTING"],
     qualityGates: ["L2_UNIT_TESTING"],
     toolsUsed: [
@@ -433,6 +488,7 @@ export const AGENT_REGISTRY: Record<AgentType, AgentDefinition> = {
       "HTTP client testing",
       "Message queue testing"
     ],
+    skills: ["api-integration-testing", "testcontainers", "database-testing"],
     phases: ["TESTING"],
     qualityGates: ["L3_INTEGRATION_TESTING"],
     toolsUsed: [
@@ -455,6 +511,7 @@ export const AGENT_REGISTRY: Record<AgentType, AgentDefinition> = {
       "Mobile responsive testing",
       "Accessibility testing"
     ],
+    skills: ["playwright-automation", "visual-regression", "cross-browser-testing"],
     phases: ["TESTING"],
     qualityGates: ["L4_E2E_TESTING"],
     toolsUsed: [
@@ -477,6 +534,7 @@ export const AGENT_REGISTRY: Record<AgentType, AgentDefinition> = {
       "Database performance testing",
       "Performance bottleneck analysis"
     ],
+    skills: ["k6-load-testing", "performance-benchmarking"],
     phases: ["TESTING"],
     qualityGates: ["L5_PERFORMANCE_TESTING"],
     toolsUsed: [
@@ -499,12 +557,13 @@ export const AGENT_REGISTRY: Record<AgentType, AgentDefinition> = {
       "Release readiness assessment",
       "Quality metrics reporting"
     ],
+    skills: ["test-strategy", "quality-metrics", "release-readiness"],
     phases: ["TESTING"],
     qualityGates: ["L7_REGRESSION_TESTING"],
     toolsUsed: [
       "state_get_tasks",
       "state_run_quality_gate",
-      "ai_review_artifact"
+      "cli_review_chatgpt (codex CLI)"
     ]
   },
 
@@ -523,6 +582,7 @@ export const AGENT_REGISTRY: Record<AgentType, AgentDefinition> = {
       "Deployment runbooks",
       "Changelog maintenance"
     ],
+    skills: ["api-documentation", "user-guides", "deployment-runbooks"],
     phases: ["DEPLOYMENT"],
     qualityGates: [],
     toolsUsed: [

@@ -17,6 +17,7 @@ export interface PhasePrerequisites {
   humanApprovalRequired: boolean;
   qualityGatesRequired: string[];
   artifactsRequired: string[];
+  aiReviewScope?: "all" | "bug_fixes_only";
 }
 
 // Validation result
@@ -71,8 +72,8 @@ export const PHASE_PREREQUISITES: Record<PhaseType, PhasePrerequisites> = {
     artifactsRequired: ["CODE"]
   },
   TESTING: {
-    aiReviewRequired: false,
-    consensusRequired: false,
+    aiReviewRequired: true,
+    consensusRequired: true,
     humanApprovalRequired: true,
     qualityGatesRequired: [
       "L3_INTEGRATION_TESTING",
@@ -80,7 +81,8 @@ export const PHASE_PREREQUISITES: Record<PhaseType, PhasePrerequisites> = {
       "L5_PERFORMANCE_TESTING",
       "L6_SECURITY_SCAN"
     ],
-    artifactsRequired: ["TEST_PLAN"]
+    artifactsRequired: ["TEST_PLAN"],
+    aiReviewScope: "bug_fixes_only"
   },
   DEPLOYMENT: {
     aiReviewRequired: false,
@@ -111,6 +113,7 @@ export interface ProjectState {
   id: string;
   name: string;
   currentPhase: PhaseType;
+  enabledPhases?: PhaseType[];
   phases: Record<string, {
     status: string;
     currentIteration: number;
@@ -129,6 +132,7 @@ export interface ProjectState {
     type: string;
     version: number;
   }[];
+  bugFixExecutions?: number;
 }
 
 /**
@@ -145,6 +149,17 @@ export function validatePhaseAdvancement(
   const blockers: string[] = [];
   const warnings: string[] = [];
 
+  // Skip validation for phases not in enabledPhases
+  const enabledPhases = projectState.enabledPhases;
+  if (enabledPhases && !enabledPhases.includes(currentPhase)) {
+    return {
+      canAdvance: true,
+      blockers: [],
+      warnings: [`Phase ${currentPhase} is not in enabled phases - auto-skipping`],
+      checksPerformed: []
+    };
+  }
+
   // Check 1: Phase must have an iteration
   const hasIteration = phaseState.latestIteration !== undefined &&
                        phaseState.latestIteration !== null;
@@ -160,7 +175,11 @@ export function validatePhaseAdvancement(
   }
 
   // Check 2: AI Review (if required)
-  if (prerequisites.aiReviewRequired) {
+  // For TESTING with bug_fixes_only scope, only require AI review if bug-fix executions exist
+  const skipAiReview = prerequisites.aiReviewScope === "bug_fixes_only" &&
+    (projectState.bugFixExecutions === undefined || projectState.bugFixExecutions === 0);
+
+  if (prerequisites.aiReviewRequired && !skipAiReview) {
     const hasChatGPTReview = phaseState.latestIteration?.chatgptReview !== undefined &&
                               phaseState.latestIteration?.chatgptReview !== null;
     const hasGeminiChallenge = phaseState.latestIteration?.geminiChallenge !== undefined &&
@@ -183,10 +202,10 @@ export function validatePhaseAdvancement(
     });
 
     if (!hasChatGPTReview) {
-      blockers.push("ChatGPT review has not been performed. Run ai_review_artifact first.");
+      blockers.push("ChatGPT review has not been performed. Run codex CLI review first.");
     }
     if (!hasGeminiChallenge) {
-      blockers.push("Gemini challenge has not been performed. Run ai_challenge_artifact first.");
+      blockers.push("Gemini challenge has not been performed. Run gemini CLI challenge first.");
     }
   }
 
@@ -209,7 +228,7 @@ export function validatePhaseAdvancement(
       } else if (consensusStatus === "REJECTED") {
         blockers.push("Artifact was rejected by AIs. Major revision required.");
       } else {
-        blockers.push("Consensus has not been checked. Run ai_check_consensus first.");
+        blockers.push("Consensus has not been checked. Calculate consensus from CLI review results first.");
       }
     }
   }
@@ -391,13 +410,13 @@ export function getRequiredActions(
           actions.push("state_create_iteration");
           break;
         case "ChatGPT Review":
-          actions.push("ai_review_artifact");
+          actions.push("Run codex CLI review (cat artifact | codex exec ...)");
           break;
         case "Gemini Challenge":
-          actions.push("ai_challenge_artifact");
+          actions.push("Run gemini CLI challenge (cat artifact | gemini ...)");
           break;
         case "AI Consensus":
-          actions.push("ai_check_consensus → state_record_consensus");
+          actions.push("Calculate consensus from CLI review results → state_record_consensus");
           break;
         case "Human Approval":
           actions.push("Ask user: 'onayla' → state_record_human_approval");

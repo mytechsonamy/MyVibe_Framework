@@ -8,7 +8,7 @@ const WORKSPACE_MAP_FILE = "workspace-map.json";
 
 // Get base directory for all SDLC projects
 export function getBaseDir(): string {
-  const baseDir = process.env.WORKSPACE_ROOT || path.join(process.env.HOME || "/tmp", "Projects", "SDLC_Projects");
+  const baseDir = process.env.WORKSPACE_ROOT || path.join(process.env.HOME || "/tmp", "Documents", "Projects");
   return baseDir;
 }
 
@@ -47,11 +47,13 @@ async function saveWorkspaceMap(): Promise<void> {
 // SDLC Phase folders - numbered for correct ordering in file explorers
 const PHASE_FOLDERS = [
   "docs/01-requirements",
-  "docs/02-architecture",
-  "docs/03-planning",
-  "docs/04-development",
-  "docs/05-testing",
-  "docs/06-deployment"
+  "docs/02-design",
+  "docs/03-architecture",
+  "docs/04-planning",
+  "docs/05-development",
+  "docs/06-testing",
+  "docs/07-deployment",
+  "docs/agents"
 ];
 
 // Create a new workspace for a project
@@ -103,11 +105,13 @@ export async function createWorkspace(
     techStack: techStack || [],
     folderStructure: {
       "docs/01-requirements": "Requirements documents, user stories, NFRs",
-      "docs/02-architecture": "Architecture decisions, C4 diagrams, API contracts",
-      "docs/03-planning": "Epic breakdown, task lists, sprint plans",
-      "docs/04-development": "Development notes, code documentation",
-      "docs/05-testing": "Test plans, test results, coverage reports",
-      "docs/06-deployment": "Deployment guides, runbooks, release notes",
+      "docs/02-design": "Wireframes, mockups, design tokens, component maps",
+      "docs/03-architecture": "Architecture decisions, C4 diagrams, API contracts",
+      "docs/04-planning": "Epic breakdown, task lists, sprint plans",
+      "docs/05-development": "Development notes, code documentation",
+      "docs/06-testing": "Test plans, test results, coverage reports",
+      "docs/07-deployment": "Deployment guides, runbooks, release notes",
+      "docs/agents": "Project-specific agent definitions (*.md)",
       "src": "Source code",
       "tests": "Test files"
     }
@@ -134,11 +138,13 @@ ${techStack ? techStack.map(t => `- ${t}`).join("\n") : "- TBD"}
 ${name}/
 ├── docs/
 │   ├── 01-requirements/    # Requirements, user stories, NFRs
-│   ├── 02-architecture/    # Architecture decisions, diagrams
-│   ├── 03-planning/        # Sprint plans, task breakdowns
-│   ├── 04-development/     # Development notes
-│   ├── 05-testing/         # Test plans, coverage reports
-│   └── 06-deployment/      # Deployment guides, runbooks
+│   ├── 02-design/          # Wireframes, mockups, design tokens
+│   ├── 03-architecture/    # Architecture decisions, diagrams
+│   ├── 04-planning/        # Sprint plans, task breakdowns
+│   ├── 05-development/     # Development notes
+│   ├── 06-testing/         # Test plans, coverage reports
+│   ├── 07-deployment/      # Deployment guides, runbooks
+│   └── agents/             # Project-specific agent definitions
 ├── src/                    # Source code
 ├── tests/                  # Test files
 └── .sdlc/                  # SDLC metadata

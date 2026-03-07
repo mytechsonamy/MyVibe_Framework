@@ -92,7 +92,9 @@ export const CreateProjectSchema = z.object({
   // Brownfield-specific fields (required when type = BROWNFIELD)
   existingRepoPath: z.string().optional().describe("Path to existing repository (required for BROWNFIELD projects)"),
   // Owner user ID (optional - for multi-tenant projects)
-  ownerId: z.string().uuid().optional().describe("Owner user UUID (for multi-tenant support)")
+  ownerId: z.string().uuid().optional().describe("Owner user UUID (for multi-tenant support)"),
+  // Configurable phase selection
+  enabledPhases: z.array(z.string()).optional().describe("Phases to include (default: all 7). E.g., ['REQUIREMENTS', 'ARCHITECTURE']")
 }).strict();
 
 // Schema for linking brownfield analysis to a project

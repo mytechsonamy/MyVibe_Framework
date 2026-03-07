@@ -1,21 +1,6 @@
-import OpenAI from "openai";
 import { execCLI, checkCLIAvailable } from "./cli-executor.js";
 import { AIRole, AIResponse, AIProvider, FeedbackItem } from "../types.js";
 import { ROLE_SYSTEM_PROMPTS, DEFAULT_MAX_TOKENS } from "../constants.js";
-
-// Singleton OpenAI client - kept for embedding-service.ts (embeddings API requires SDK)
-let openaiClient: OpenAI | null = null;
-
-export function getOpenAIClient(): OpenAI {
-  if (!openaiClient) {
-    const apiKey = process.env.OPENAI_API_KEY;
-    if (!apiKey) {
-      throw new Error("OPENAI_API_KEY environment variable is required for embeddings");
-    }
-    openaiClient = new OpenAI({ apiKey });
-  }
-  return openaiClient;
-}
 
 export interface ChatGPTOptions {
   role: AIRole;
@@ -32,7 +17,7 @@ export async function invokeChatGPT(
   const {
     role,
     context,
-    model = "gpt-5.2"
+    model = "gpt-5.3-codex"
   } = options;
 
   const systemPrompt = ROLE_SYSTEM_PROMPTS[role];
