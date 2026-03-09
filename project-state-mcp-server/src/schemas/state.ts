@@ -11,7 +11,8 @@ export const ProjectTypeSchema = z.enum([
 
 export const PhaseTypeSchema = z.enum([
   "REQUIREMENTS",
-  "ARCHITECTURE", 
+  "DESIGN",
+  "ARCHITECTURE",
   "PLANNING",
   "DEVELOPMENT",
   "TESTING",
@@ -21,6 +22,17 @@ export const PhaseTypeSchema = z.enum([
 export const ArtifactTypeSchema = z.enum([
   "REQUIREMENTS",
   "USER_STORIES",
+  "DESIGN_BRIEF",
+  "FIGMA_DRAFT",
+  "UI_BASELINE",
+  "DESIGN_REVIEW",
+  "DESIGN_APPROVAL",
+  "DESIGN_DRIFT_REPORT",
+  "WIREFRAMES",
+  "MOCKUPS",
+  "DESIGN_TOKENS",
+  "COMPONENT_MAP",
+  "FIGMA_URL",
   "ARCHITECTURE",
   "API_CONTRACTS",
   "DATA_MODEL",
@@ -28,6 +40,8 @@ export const ArtifactTypeSchema = z.enum([
   "TASK_LIST",
   "CODE",
   "TEST_PLAN",
+  "TEST_SCENARIOS",
+  "ACCEPTANCE_CRITERIA",
   "DOCUMENTATION"
 ]);
 
@@ -116,7 +130,8 @@ export const GetBrownfieldProjectsSchema = z.object({
 }).strict();
 
 export const GetProjectSchema = z.object({
-  projectId: z.string().uuid().describe("Project UUID")
+  projectId: z.string().uuid().describe("Project UUID"),
+  ownerId: z.string().uuid().optional().describe("If provided, verifies project ownership before returning data")
 }).strict();
 
 export const ListProjectsSchema = z.object({

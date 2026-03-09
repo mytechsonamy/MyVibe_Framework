@@ -86,7 +86,7 @@ MyVibe Framework, **üç AI motorunu** farklı rollerle koordine eder:
 ```
 ┌────────────────────────────────────────────────────────────────────────┐
 │                         MyVibe Framework                                │
-│                   13 MCP Server • 7 Faz • 3 AI                         │
+│                   14 MCP Server • 7 Faz • 3 AI                         │
 ├────────────────────────────────────────────────────────────────────────┤
 │                                                                         │
 │  ╔═══════════════════════════════════════════════════════════════════╗ │
@@ -203,8 +203,8 @@ Framework, yazılım geliştirmenin **tüm aşamalarını** kapsar:
 | **Design** | Wireframe, mockup, design token, a11y raporu | ✅ Gerekli | Sadece onay |
 | **Architecture** | C4 diyagram, API kontrat, veri modeli, güvenlik tasarımı | ✅ Gerekli | Sadece onay |
 | **Planning** | Epic breakdown, task listesi (≤4 saat), bağımlılıklar | ✅ Gerekli | Sadece onay |
-| **Development** | Kod, unit testler | ❌ Gerekli değil | Sprint review |
-| **Testing** | Test planı, integration/E2E testler | ❌ Gerekli değil | Sadece onay |
+| **Development** | Kod, unit testler, skill dosyaları | ✅ Gerekli (batch sonrası) | Sprint review |
+| **Testing** | Test planı, test senaryoları, kabul kriterleri, integration/E2E testler | ✅ Gerekli (bug fix sonrası) | Sadece onay |
 | **Deployment** | Dokümantasyon, deploy scriptleri, changelog | ❌ Gerekli değil | Final onay |
 
 ---
@@ -265,22 +265,28 @@ Hala anlaşmazlık? → Human escalation (insan karar verir)
 
 ---
 
-## 13 MCP Server Detayları
+## 14 MCP Server Detayları
 
-### Core Servers (4)
+### Core Servers (5)
 
 #### 1. SDLC Orchestrator
 **Sistemin beyni** - tüm workflow'u yönetir.
 
 ```typescript
 // Temel komutlar
-sdlc_init          // Yeni proje başlat
-sdlc_continue      // Sonraki adıma geç (otomatik belirle)
-sdlc_status        // Proje durumu
-sdlc_review        // AI review döngüsü başlat
-sdlc_sprint        // Sprint özeti
-sdlc_next          // Tek sonraki aksiyon
-sdlc_rollback      // Deployment geri al
+sdlc_init              // Yeni proje başlat (greenfield/brownfield)
+sdlc_continue          // Sonraki adıma geç (otomatik belirle)
+sdlc_status            // Proje durumu
+sdlc_review            // AI review döngüsü başlat
+sdlc_sprint            // Sprint özeti
+sdlc_next              // Tek sonraki aksiyon
+sdlc_validate_advance  // Faz geçiş kontrolü (enforcement)
+sdlc_run_ai_review     // CLI-based AI review çalıştır
+sdlc_get_agents        // Proje agent'larını listele
+sdlc_validate_agents   // Agent readiness kontrolü
+sdlc_execute_sprint    // Paralel sprint çalıştır
+sdlc_generate_skills   // Skill dosyaları oto-oluştur
+sdlc_rollback          // Deployment geri al
 ```
 
 #### 2. AI Reviews (CLI-based, MCP gateway yok)

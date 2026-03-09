@@ -18,10 +18,19 @@ export async function GET(request: NextRequest) {
     const projectId = searchParams.get('id');
 
     if (projectId) {
-      // Get specific project
-      const result = await callMCPTool('project-state', 'state_get_project', {
+      // Get specific project with ownership check
+      const result = await callMCPTool<{ success: boolean; project?: { ownerId?: string } }>('project-state', 'state_get_project', {
         projectId,
       });
+
+      // Verify the requesting user owns this project
+      if (result?.project?.ownerId && result.project.ownerId !== session.user.id) {
+        return NextResponse.json(
+          { error: 'Forbidden: you do not own this project' },
+          { status: 403 }
+        );
+      }
+
       return NextResponse.json(result);
     }
 
