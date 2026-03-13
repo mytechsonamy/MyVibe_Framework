@@ -204,9 +204,11 @@ export const PHASE_CONFIGS: Record<PhaseType, PhaseConfig> = {
     name: "Testing & QA",
     nameTr: "Test ve Kalite",
     maxIterations: 5,
-    requiredArtifacts: ["TEST_PLAN"],
+    requiredArtifacts: ["TEST_PLAN", "TEST_SCENARIOS", "ACCEPTANCE_CRITERIA"],
     deliverables: [
       "docs/test-plan.md",
+      "docs/test-scenarios.md",
+      "docs/acceptance-criteria.md",
       "tests/**/*"
     ],
     exitCriteria: [

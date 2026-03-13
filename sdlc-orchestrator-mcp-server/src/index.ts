@@ -641,18 +641,74 @@ server.tool(
             "4. sdlc_next ile sonraki faza geç (human approval orada alınacak)",
             "5. **If advancing from PLANNING to DEVELOPMENT:** Auto-generate skill files by calling sdlc_generate_skills with architecture doc + epic breakdown + tech stack. This creates docs/skills/*.md files that parallel sub-agents will use."
           ],
-          planningToDevelopmentHook: {
-            condition: "currentPhase === 'PLANNING' && nextPhase === 'DEVELOPMENT'",
-            action: "AUTO_GENERATE_SKILLS",
-            description: "Automatically generate skill files from architecture + planning artifacts before DEVELOPMENT begins",
-            steps: [
-              "1. Read architecture artifact: state_get_artifact(projectId, type='ARCHITECTURE')",
-              "2. Read epic breakdown artifact: state_get_artifact(projectId, type='EPIC_BREAKDOWN')",
-              "3. Call sdlc_generate_skills with: workspacePath, techStack, architectureContent, epicBreakdownContent",
-              "4. Review generated skills (show summary to user)",
-              "5. User can enhance/edit skills before starting development"
-            ],
-            note: "Skills are auto-generated as a starting point. They contain patterns, constraints, and code examples extracted from the architecture document. User can review and enhance before development begins."
+          // Phase transition hooks — auto-prepare skills, agents, and test scenarios
+          phaseTransitionHooks: {
+            // Every phase transition: register agents for next phase
+            everyTransition: {
+              action: "AUTO_REGISTER_AGENTS_AND_SKILLS",
+              description: "Before any phase starts, register required agents and generate phase-specific skills",
+              steps: [
+                "1. Determine next phase agent types from AGENT_REGISTRY (agents.ts) — filter by nextPhase",
+                "2. Register missing agents: generateAgentRegistrationSequence(projectId, techStack, nextPhase)",
+                "3. Verify all required agents are registered: sdlc_validate_agents",
+                "4. If agents or skills are missing, block phase start and report"
+              ]
+            },
+            // DESIGN complete → generate test scenarios from requirements + design
+            designToArchitecture: {
+              condition: "currentPhase === 'DESIGN' && nextPhase === 'ARCHITECTURE'",
+              action: "AUTO_GENERATE_TEST_SCENARIOS",
+              description: "Generate comprehensive test scenarios from approved requirements and design artifacts. For BROWNFIELD projects, uses test-intelligence data to augment scenarios.",
+              steps: [
+                "1. Read requirements artifact: state_get_artifact(projectId, type='REQUIREMENTS')",
+                "2. Read user stories artifact: state_get_artifact(projectId, type='USER_STORIES')",
+                "3. Read design artifacts: wireframes, mockups, component map",
+                "4. **[BROWNFIELD ONLY] Query test-intelligence for existing test landscape:**",
+                "   4a. test_discover(repoPath) → list existing test files and frameworks",
+                "   4b. test_health(repoPath) → get overall test suite health score and recommendations",
+                "   4c. test_coverage_gaps(repoPath, minCoverage=80) → find under-tested files",
+                "   4d. test_detect_flaky(repoPath) → identify flaky tests to replace/stabilize",
+                "5. For each user story / requirement, generate test scenarios:",
+                "   - Backend unit test scenarios (API endpoints, business logic, validation)",
+                "   - Frontend/UI test scenarios (component rendering, user interactions, responsive)",
+                "   - Integration test scenarios (API-to-DB, service-to-service)",
+                "   - E2E test scenarios (full user flows from design wireframes)",
+                "   - Performance test scenarios (load, stress, endurance targets)",
+                "   - Security test scenarios (auth, injection, XSS, CSRF)",
+                "6. **[BROWNFIELD ONLY] Enrich scenarios with test-intelligence insights:**",
+                "   6a. Add coverage-gap scenarios: generate tests for files identified in step 4c",
+                "   6b. Add flaky-replacement scenarios: create stable alternatives for flaky tests from step 4d",
+                "   6c. Prioritize scenarios based on test health recommendations from step 4b",
+                "   6d. Tag existing vs new scenarios (EXISTING_COVERAGE / NEW_COVERAGE / GAP_FILL / FLAKY_REPLACE)",
+                "7. Define success criteria for each scenario (expected input/output, thresholds)",
+                "8. Save as TEST_SCENARIOS artifact: state_save_artifact(projectId, type='TEST_SCENARIOS', ...)",
+                "9. Save as ACCEPTANCE_CRITERIA artifact: state_save_artifact(projectId, type='ACCEPTANCE_CRITERIA', ...)",
+                "10. Write to workspace: docs/test-scenarios.md, docs/acceptance-criteria.md",
+                "11. Run AI review on test scenarios (codex + gemini CLI)",
+                "12. Commit: dev_git_commit"
+              ],
+              note: "Test scenarios are created early (after design, before architecture) so architecture decisions can account for testability. Scenarios are refined during PLANNING and executed during TESTING. For BROWNFIELD projects, test-intelligence MCP server provides coverage gaps, flaky test data, and health metrics to produce smarter, targeted scenarios."
+            },
+            // PLANNING → DEVELOPMENT: generate skills
+            planningToDevelopment: {
+              condition: "currentPhase === 'PLANNING' && nextPhase === 'DEVELOPMENT'",
+              action: "AUTO_GENERATE_SKILLS",
+              description: "Automatically generate skill files from architecture + planning artifacts before DEVELOPMENT begins",
+              steps: [
+                "1. Read architecture artifact: state_get_artifact(projectId, type='ARCHITECTURE')",
+                "2. Read epic breakdown artifact: state_get_artifact(projectId, type='EPIC_BREAKDOWN')",
+                "3. Read test scenarios artifact: state_get_artifact(projectId, type='TEST_SCENARIOS')",
+                "4. Call sdlc_generate_skills with: workspacePath, techStack, architectureContent, epicBreakdownContent",
+                "5. Generate test-specific skills for QA agents from test scenarios",
+                "6. **[BROWNFIELD ONLY] Enrich test skills with test-intelligence data:**",
+                "   6a. test_health(repoPath) → include health recommendations in QA skill constraints",
+                "   6b. test_coverage_gaps(repoPath) → add gap-fill targets to unit/integration test skills",
+                "   6c. test_detect_flaky(repoPath) → add flaky-fix targets to QA skills",
+                "7. Review generated skills (show summary to user)",
+                "8. User can enhance/edit skills before starting development"
+              ],
+              note: "Skills are auto-generated as a starting point. They contain patterns, constraints, and code examples extracted from the architecture document. Test skills incorporate test scenarios for QA agents. For BROWNFIELD projects, test-intelligence data (coverage gaps, flaky tests, health) is embedded into QA agent skills."
+            }
           }
         },
 
@@ -660,6 +716,15 @@ server.tool(
         "DESIGN_WORKFLOW": {
           condition: "phaseState.type === 'DESIGN'",
           action: "EXECUTE_DESIGN",
+          humanConsentRequired: {
+            question: "DESIGN fazı Figma MCP entegrasyonu kullanmaktadır. Figma lisansınız ve API erişiminiz var mı?",
+            options: [
+              { value: "figma", label: "Evet, Figma kullanarak tasarım yap (Figma API key gerekli)" },
+              { value: "markdown", label: "Hayır, markdown tabanlı tasarım dokümanları oluştur (Figma olmadan)" }
+            ],
+            note: "Figma Make AI ile özellikle mobil uygulamalarda yüksek kaliteli tasarımlar üretilebilir. Figma lisansı yoksa framework markdown tabanlı wireframe ve mockup dokümanları oluşturur.",
+            storeAs: "designMode"
+          },
           steps: [
             {
               step: 1,
@@ -670,78 +735,155 @@ server.tool(
             },
             {
               step: 2,
+              condition: "designMode === 'figma'",
+              action: "VALIDATE_FIGMA_API_KEY",
+              description: "Validate Figma API key is set and functional before proceeding",
+              validation: {
+                check: "Verify FIGMA_API_KEY environment variable is set in figma-mcp-connector",
+                testTool: "mcp__figma-mcp-connector__design_list_files",
+                onFailure: {
+                  message: "Figma API key is missing or invalid. Options: 1) Set FIGMA_API_KEY in figma-mcp-connector/.env, 2) Switch to markdown mode",
+                  fallback: "Switch designMode to 'markdown' and skip Figma steps"
+                }
+              }
+            },
+            // === FIGMA MODE (steps 3-10) ===
+            {
+              step: 3,
+              condition: "designMode === 'figma'",
               tool: "mcp__figma-mcp-connector__design_create_file",
               params: { projectId, name: "{{projectName}}-design" },
               description: "Create Figma design file",
               storeResultAs: "designFile"
             },
             {
-              step: 3,
+              step: 4,
+              condition: "designMode === 'figma'",
               tool: "mcp__figma-mcp-connector__design_create_frame",
               params: { projectId, fileId: "{{designFile.fileId}}", name: "Wireframes" },
               description: "Create wireframe frames for each screen",
               storeResultAs: "wireframes"
             },
             {
-              step: 4,
+              step: 5,
+              condition: "designMode === 'figma'",
               tool: "mcp__figma-mcp-connector__design_add_component",
               params: { projectId, fileId: "{{designFile.fileId}}" },
               description: "Add UI components to frames"
             },
             {
-              step: 5,
+              step: 6,
+              condition: "designMode === 'figma'",
               tool: "mcp__figma-mcp-connector__design_create_flow",
               params: { projectId, fileId: "{{designFile.fileId}}" },
               description: "Create user flow connections between screens",
               storeResultAs: "userFlow"
             },
             {
-              step: 6,
+              step: 7,
+              condition: "designMode === 'figma'",
               tool: "mcp__figma-mcp-connector__design_extract_tokens",
               params: { projectId, fileId: "{{designFile.fileId}}" },
               description: "Extract design tokens (colors, typography, spacing)",
               storeResultAs: "designTokens"
             },
             {
-              step: 7,
+              step: 8,
+              condition: "designMode === 'figma'",
               tool: "mcp__figma-mcp-connector__design_export_tokens",
               params: { projectId, tokens: "{{designTokens}}", format: "json" },
               description: "Export design tokens to JSON file"
             },
             {
-              step: 8,
+              step: 9,
+              condition: "designMode === 'figma'",
               tool: "mcp__figma-mcp-connector__design_review_accessibility",
               params: { projectId, fileId: "{{designFile.fileId}}" },
               description: "Run accessibility review on designs",
               storeResultAs: "accessibilityReview"
             },
             {
-              step: 9,
+              step: 10,
+              condition: "designMode === 'figma'",
               tool: "mcp__figma-mcp-connector__design_review_consistency",
               params: { projectId, fileId: "{{designFile.fileId}}" },
               description: "Run design consistency review",
               storeResultAs: "consistencyReview"
             },
             {
-              step: 10,
+              step: 11,
+              condition: "designMode === 'figma'",
               tool: "mcp__figma-mcp-connector__design_generate_component_map",
               params: { projectId, fileId: "{{designFile.fileId}}" },
               description: "Generate component map from designs",
               storeResultAs: "componentMap"
             },
+            // === MARKDOWN MODE (steps 3m-10m) — no Figma dependency ===
             {
-              step: 11,
+              step: "3m",
+              condition: "designMode === 'markdown'",
+              action: "GENERATE_MARKDOWN_WIREFRAMES",
+              description: "Generate text-based wireframe descriptions from requirements",
+              output: "docs/design/wireframes.md — ASCII/text wireframes per screen with layout, components, interactions",
+              storeResultAs: "wireframes"
+            },
+            {
+              step: "4m",
+              condition: "designMode === 'markdown'",
+              action: "GENERATE_MARKDOWN_MOCKUPS",
+              description: "Generate high-fidelity design descriptions with color, typography, spacing specs",
+              output: "docs/design/mockups.md — detailed visual specs per screen"
+            },
+            {
+              step: "5m",
+              condition: "designMode === 'markdown'",
+              action: "GENERATE_DESIGN_TOKENS",
+              description: "Define design tokens as structured markdown/JSON",
+              output: "docs/design/design-tokens.json — colors, typography scale, spacing scale, breakpoints",
+              storeResultAs: "designTokens"
+            },
+            {
+              step: "6m",
+              condition: "designMode === 'markdown'",
+              action: "GENERATE_COMPONENT_MAP",
+              description: "Generate component taxonomy from wireframes",
+              output: "docs/design/component-map.md — component hierarchy, props, variants, reusability notes",
+              storeResultAs: "componentMap"
+            },
+            {
+              step: "7m",
+              condition: "designMode === 'markdown'",
+              action: "GENERATE_USER_FLOWS",
+              description: "Document user flows as markdown diagrams (mermaid)",
+              output: "docs/design/user-flows.md — mermaid flowcharts for each user journey",
+              storeResultAs: "userFlow"
+            },
+            // === COMMON (both modes) ===
+            {
+              step: 12,
               tool: "mcp__project-state__state_save_artifact",
               params: { projectId, type: "WIREFRAMES", content: "{{wireframes}}", title: "UI Wireframes" },
               description: "Save wireframes artifact"
             },
             {
-              step: 12,
+              step: 13,
+              tool: "mcp__project-state__state_save_artifact",
+              params: { projectId, type: "DESIGN_TOKENS", content: "{{designTokens}}", title: "Design Tokens" },
+              description: "Save design tokens artifact"
+            },
+            {
+              step: 14,
+              tool: "mcp__project-state__state_save_artifact",
+              params: { projectId, type: "COMPONENT_MAP", content: "{{componentMap}}", title: "Component Map" },
+              description: "Save component map artifact"
+            },
+            {
+              step: 15,
               description: "Run AI review cycle on design artifacts",
               action: "Call sdlc_run_ai_review with artifactType='wireframes'"
             }
           ],
-          note: "DESIGN phase creates wireframes, mockups, design tokens and component maps using Figma MCP connector"
+          note: "DESIGN phase supports two modes: 'figma' (Figma MCP connector for visual designs) and 'markdown' (text-based wireframes, tokens, component maps). Both modes produce the same artifacts (WIREFRAMES, DESIGN_TOKENS, COMPONENT_MAP) for downstream phases."
         },
 
         // Development phase - parallel batch execution
@@ -751,9 +893,9 @@ server.tool(
           action: "EXECUTE_DEVELOPMENT_PARALLEL",
           iterationModel: {
             type: "BATCH_EXECUTION",
-            description: "Tasks grouped into parallel batches by dependency graph. Each batch spawns N sub-agents via Agent tool with worktree isolation.",
+            description: "Tasks grouped into parallel batches by dependency graph. Each batch spawns N sub-agents via Agent tool with worktree isolation. AI review runs after each batch.",
             maxExecutionsPerTask: 10,
-            consensusRequired: false
+            consensusRequired: true
           },
           steps: [
             {
@@ -782,7 +924,14 @@ server.tool(
                 "2h. For each completed agent: state_complete_execution, state_update_task(COMPLETED or FAILED)",
                 "2i. Run dev_run_build to verify integration",
                 "2j. Run quality gates: L1_TASK_COMPLETION, L2_UNIT_TESTING",
-                "2k. dev_git_commit with batch summary"
+                "2k. AI REVIEW: For each completed task's generated code, run CLI reviews in parallel:",
+                "    - ChatGPT review: cat <code_file> | codex exec 'Review this code for correctness, security, performance, and best practices. Output JSON: { approved: boolean, issues: [{ severity: critical|high|medium|low, description: string, file: string, line: number }], summary: string }' -m gpt-5.3 --skip-git-repo-check --ephemeral 2>/dev/null",
+                "    - Gemini challenge: (echo 'Challenge this code for security vulnerabilities, edge cases, error handling gaps, and performance issues. Output JSON: { approved: boolean, issues: [{ severity: critical|high|medium|low, description: string, file: string, line: number }], summary: string }' && cat <code_file>) | gemini --model gemini-2.5-pro 2>/dev/null",
+                "    - Wait for both reviews to complete",
+                "    - Calculate consensus: start 100%, deduct per issue (critical -25%, high -10%, medium -5%, low -2%). >=90% + no critical = APPROVED",
+                "    - Record reviews: state_complete_execution with chatgptReview, geminiChallenge, consensusResult fields",
+                "    - If REJECTED or NEEDS_REVISION: re-execute task with review feedback (up to maxExecutionsPerTask)",
+                "2l. dev_git_commit with batch summary (only after review passes)"
               ]
             },
             {
@@ -791,7 +940,7 @@ server.tool(
               action: "Check for remaining PENDING tasks. If none, sprint is complete."
             }
           ],
-          note: "DEVELOPMENT uses parallel batch execution. Each sub-agent works in an isolated worktree. Skills are loaded from docs/skills/*.md (auto-generated during PLANNING->DEVELOPMENT transition via sdlc_generate_skills, can be enhanced manually). Dependency graph determines batch order."
+          note: "DEVELOPMENT uses parallel batch execution with AI review. Each sub-agent works in an isolated worktree. Skills are loaded from docs/skills/*.md (auto-generated during PLANNING->DEVELOPMENT transition via sdlc_generate_skills, can be enhanced manually). Dependency graph determines batch order. After each batch: quality gates + CLI-based AI review (codex + gemini). Failed reviews trigger re-execution with feedback."
         },
 
         // Development phase complete - all tasks done, advance to TESTING
@@ -1126,6 +1275,26 @@ server.tool(
           tools: ["state_complete_sprint", "sdlc_sprint"]
         }
       ],
+
+      // Team composition analysis: group tasks by domain to form focused parallel teams
+      teamComposition: {
+        description: "Analyze pending tasks to determine optimal parallel team structure",
+        algorithm: [
+          "1. Group tasks by agentType → count per type",
+          "2. Identify cross-cutting tasks (tasks with dependencies across agent types)",
+          "3. Form teams: each team handles related tasks (e.g., backend + DB for API endpoints)",
+          "4. Assign team lead agent type based on majority task type in team",
+          "5. Respect maxParallelAgents — split large teams into sequential batches"
+        ],
+        teamFormationRules: [
+          "BACKEND_NODE + DATABASE tasks for same feature → same team",
+          "FRONTEND_REACT + BACKEND_NODE tasks with API dependency → sequential (backend first)",
+          "UNIT_TEST_ENGINEER tasks → pair with the agent whose code they test",
+          "DEVOPS tasks → run after all feature code is merged",
+          "SECURITY tasks → run last, audit all prior code"
+        ],
+        note: "Teams are formed dynamically from the dependency graph. Tasks with no dependencies can run in any team. The dependency-graph.ts Kahn's algorithm already handles ordering — team composition adds semantic grouping on top."
+      },
 
       notes: [
         "Each sub-agent works in an isolated git worktree",

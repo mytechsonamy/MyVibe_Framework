@@ -18,7 +18,20 @@ export interface PhasePrerequisites {
   qualityGatesRequired: string[];
   artifactsRequired: string[];
   aiReviewScope?: "all" | "bug_fixes_only";
+  requiredAgentTypes?: string[];
+  skillsRequired?: boolean;
 }
+
+// Agent types required per phase (from agents.ts AGENT_REGISTRY)
+export const PHASE_REQUIRED_AGENTS: Record<PhaseType, string[]> = {
+  REQUIREMENTS: ["REQUIREMENTS_ANALYST"],
+  DESIGN: ["UI_DESIGNER", "UX_RESEARCHER"],
+  ARCHITECTURE: ["SOLUTION_ARCHITECT"],
+  PLANNING: ["SPRINT_PLANNER"],
+  DEVELOPMENT: ["BACKEND_NODE", "FRONTEND_REACT", "DATABASE", "UNIT_TEST_ENGINEER"],
+  TESTING: ["UNIT_TEST_ENGINEER", "INTEGRATION_TEST_ENGINEER", "E2E_TEST_ENGINEER", "PERFORMANCE_TEST_ENGINEER", "QA_LEAD"],
+  DEPLOYMENT: ["DEVOPS", "TECH_WRITER"]
+};
 
 // Validation result
 export interface ValidationResult {
@@ -65,11 +78,13 @@ export const PHASE_PREREQUISITES: Record<PhaseType, PhasePrerequisites> = {
     artifactsRequired: ["EPIC_BREAKDOWN", "TASK_LIST"]
   },
   DEVELOPMENT: {
-    aiReviewRequired: false,
-    consensusRequired: false,
+    aiReviewRequired: true,
+    consensusRequired: true,
     humanApprovalRequired: false,
     qualityGatesRequired: ["L1_TASK_COMPLETION", "L2_UNIT_TESTING"],
-    artifactsRequired: ["CODE"]
+    artifactsRequired: ["CODE"],
+    aiReviewScope: "all",
+    skillsRequired: true
   },
   TESTING: {
     aiReviewRequired: true,
@@ -81,7 +96,7 @@ export const PHASE_PREREQUISITES: Record<PhaseType, PhasePrerequisites> = {
       "L5_PERFORMANCE_TESTING",
       "L6_SECURITY_SCAN"
     ],
-    artifactsRequired: ["TEST_PLAN"],
+    artifactsRequired: ["TEST_PLAN", "TEST_SCENARIOS", "ACCEPTANCE_CRITERIA"],
     aiReviewScope: "bug_fixes_only"
   },
   DEPLOYMENT: {
@@ -132,6 +147,11 @@ export interface ProjectState {
     type: string;
     version: number;
   }[];
+  agents?: {
+    agentType: string;
+    isActive: boolean;
+  }[];
+  skillsAvailable?: boolean;
   bugFixExecutions?: number;
 }
 
@@ -327,6 +347,56 @@ export function validatePhaseAdvancement(
     );
   }
 
+  // Check 9: Required agents registered for next phase
+  const nextPhaseIndex = Object.keys(PHASE_PREREQUISITES).indexOf(currentPhase) + 1;
+  const nextPhase = Object.keys(PHASE_PREREQUISITES)[nextPhaseIndex] as PhaseType | undefined;
+  if (nextPhase && PHASE_REQUIRED_AGENTS[nextPhase]) {
+    const requiredAgents = PHASE_REQUIRED_AGENTS[nextPhase];
+    const registeredAgents = projectState.agents || [];
+    const activeAgentTypes = registeredAgents
+      .filter(a => a.isActive)
+      .map(a => a.agentType);
+
+    const missingAgents = requiredAgents.filter(
+      required => !activeAgentTypes.includes(required)
+    );
+
+    const agentsReady = missingAgents.length === 0;
+    checks.push({
+      check: `Agents Ready (${nextPhase})`,
+      passed: agentsReady,
+      details: agentsReady
+        ? `All ${requiredAgents.length} required agents registered for ${nextPhase}`
+        : `Missing agents: ${missingAgents.join(", ")}`
+    });
+
+    if (!agentsReady) {
+      warnings.push(
+        `Next phase (${nextPhase}) requires agents not yet registered: ${missingAgents.join(", ")}. ` +
+        `They will be auto-registered during phase transition (everyTransition hook).`
+      );
+    }
+  }
+
+  // Check 10: Skills available (for DEVELOPMENT phase transition)
+  if (prerequisites.skillsRequired) {
+    const skillsAvailable = projectState.skillsAvailable === true;
+    checks.push({
+      check: "Skills Generated",
+      passed: skillsAvailable,
+      details: skillsAvailable
+        ? "Skill files available in docs/skills/"
+        : "No skill files generated yet"
+    });
+
+    if (!skillsAvailable) {
+      warnings.push(
+        "Skill files have not been generated yet. " +
+        "Run sdlc_generate_skills before starting DEVELOPMENT, or they will be auto-generated during phase transition."
+      );
+    }
+  }
+
   return {
     canAdvance: blockers.length === 0,
     blockers,
@@ -424,12 +494,18 @@ export function getRequiredActions(
         case "All Tasks Completed":
           actions.push("Complete remaining tasks");
           break;
+        case "Skills Generated":
+          actions.push("sdlc_generate_skills (auto-generated during PLANNING→DEVELOPMENT transition)");
+          break;
         default:
           if (check.check.startsWith("Artifact:")) {
             actions.push(`state_save_artifact (${check.check.replace("Artifact: ", "")})`);
           }
           if (check.check.startsWith("Quality Gate:")) {
             actions.push(`state_run_quality_gate (${check.check.replace("Quality Gate: ", "")})`);
+          }
+          if (check.check.startsWith("Agents Ready")) {
+            actions.push("Register missing agents via everyTransition hook (auto during phase transition)");
           }
       }
     }

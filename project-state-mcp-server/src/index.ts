@@ -224,6 +224,14 @@ server.tool(
         };
       }
 
+      // Ownership check: if ownerId provided, verify it matches
+      if (params.ownerId && project.ownerId && project.ownerId !== params.ownerId) {
+        return {
+          content: [{ type: "text", text: JSON.stringify({ success: false, error: "Forbidden: ownership mismatch" }) }],
+          isError: true
+        };
+      }
+
       const currentPhase = project.phases.find(p => p.type === project.currentPhaseType);
       const totalTasks = project.phases.reduce((sum, p) => sum + p.tasks.length, 0);
       const completedTasks = project.phases.reduce((sum, p) => sum + p.tasks.filter(t => t.status === "COMPLETED").length, 0);

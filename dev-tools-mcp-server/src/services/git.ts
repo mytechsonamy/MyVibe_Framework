@@ -180,8 +180,11 @@ export async function gitRevert(
   const git = getGit(workspacePath);
 
   try {
-    const options = noCommit ? ["--no-commit", commitHash] : [commitHash];
-    await git.revert(options);
+    if (noCommit) {
+      await git.revert(commitHash, { "--no-commit": null });
+    } else {
+      await git.revert(commitHash);
+    }
 
     if (noCommit) {
       return { success: true, message: `Reverted ${commitHash} (staged, not committed)` };

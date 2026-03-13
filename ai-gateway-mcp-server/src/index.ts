@@ -1093,25 +1093,18 @@ Respond in JSON format:
 );
 
 // ============================================================================
-// MULTI-LEVEL CONSENSUS TOOLS
+// MULTI-LEVEL CONSENSUS TOOLS (REMOVED)
 // ============================================================================
+// Legacy API-based consensus tools removed after CLI migration.
+// Consensus is now handled via CLI (codex + gemini) with in-memory calculation.
+// See sdlc-orchestrator-mcp-server for the active consensus workflow.
+// Removed tools: ai_decision_consensus, ai_change_consensus, ai_artifact_consensus,
+//   ai_integration_consensus, ai_get_consensus_session, ai_list_consensus_sessions
 
-import { consensusEngine } from "./services/consensus-engine.js";
-import {
-  RunDecisionConsensusSchema,
-  RunChangeConsensusSchema,
-  RunArtifactConsensusSchema,
-  RunIntegrationConsensusSchema,
-  GetConsensusSessionSchema,
-  ListConsensusSessionsSchema
-} from "./schemas/consensus.js";
-import { ConsensusLevel } from "./types/consensus.js";
-
-// ============================================================================
-// TOOL: ai_decision_consensus (Level 1)
-// ============================================================================
+// [LEGACY BLOCK START - removing 6 tools]
+/*
 server.tool(
-  "ai_decision_consensus",
+  "ai_decision_consensus_REMOVED",
   `Run multi-agent consensus on an architectural or design decision.
 
 Level 1 Consensus: Used for technology choices, architecture patterns, and strategic decisions.
@@ -1576,8 +1569,8 @@ server.tool(
   }
 );
 
-// Embedding/semantic search tools removed - OpenAI SDK dependency eliminated
-// Future: Replace with local embedding model if semantic search is needed
+*/
+// [LEGACY BLOCK END]
 
 
 // ============================================================================
@@ -1589,10 +1582,7 @@ async function main() {
   await server.connect(transport);
 
   console.error("AI Gateway MCP Server started successfully (CLI-only mode)");
-  console.error("Available tools:");
-  console.error("  - ChatGPT/Gemini: ai_invoke_chatgpt, ai_invoke_gemini, ai_review_artifact, ai_challenge_artifact, ai_check_consensus, ai_negotiate");
-  console.error("  - Multi-Level Consensus: ai_decision_consensus, ai_change_consensus, ai_artifact_consensus, ai_integration_consensus");
-  console.error("  - Session Management: ai_get_consensus_session, ai_list_consensus_sessions");
+  console.error("Available tools: ai_invoke_chatgpt, ai_invoke_gemini, ai_generate_code, ai_review_artifact, ai_challenge_artifact, ai_check_consensus, ai_negotiate");
 }
 
 main().catch((error) => {

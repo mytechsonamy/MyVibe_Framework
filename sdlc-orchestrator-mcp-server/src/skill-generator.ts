@@ -323,23 +323,104 @@ const TECH_SKILL_MAP: Record<string, (analysis: ArchitectureAnalysis, content: s
 
   'kubernetes': (_, content) => [], // covered by docker
 
-  // Testing
-  'jest': (analysis, content) => [{
-    name: 'jest-testing',
-    agentTypes: ['BACKEND_NODE' as AgentType, 'QA' as AgentType],
+  // Testing — Unit
+  'jest': (analysis, content) => {
+    const skills: SkillBlueprint[] = [];
+
+    skills.push({
+      name: 'unit-testing',
+      agentTypes: ['UNIT_TEST_ENGINEER' as AgentType, 'BACKEND_NODE' as AgentType],
+      category: 'testing',
+      description: 'Unit testing patterns with Jest/Vitest for isolated component and function testing.',
+      patterns: [
+        'Jest/Vitest for unit tests with describe/it blocks',
+        'Mocking external dependencies with jest.mock() or vi.mock()',
+        'Test data via factories, never hardcoded',
+        'AAA pattern: Arrange, Act, Assert',
+        ...(analysis.dataPatterns.some(p => p.includes('RLS'))
+          ? ['Cross-tenant isolation tests to verify RLS'] : []),
+      ],
+      architectureRef: findArchitectureSection(content, 'test', 'quality', 'unit'),
+      codeExamples: extractCodeBlock(content, 'describe', 'it(', 'expect') || '',
+      constraints: [
+        'Coverage: >80% lines, >90% branch on critical paths',
+        'Parallel test execution with isolated state per suite',
+        'Each test must be independent — no shared mutable state',
+        'Mock external services, never make real network calls in unit tests',
+      ],
+    });
+
+    return skills;
+  },
+
+  // Testing — Integration
+  'supertest': (analysis, content) => [{
+    name: 'api-integration-testing',
+    agentTypes: ['INTEGRATION_TEST_ENGINEER' as AgentType],
     category: 'testing',
-    description: 'Testing patterns with Jest for unit, integration, and isolation tests.',
+    description: 'API and database integration testing with real service dependencies.',
     patterns: [
-      'Jest for unit tests, Supertest for HTTP integration tests',
-      ...(analysis.dataPatterns.some(p => p.includes('RLS'))
-        ? ['Cross-tenant isolation tests to verify RLS'] : []),
-      'Test data via factories, never hardcoded',
+      'Supertest for HTTP API integration tests',
+      'Testcontainers for database/Redis/Kafka in CI',
+      'In-memory SQLite or test-schema PostgreSQL for DB tests',
+      'Test lifecycle: setup fixtures → execute → verify → teardown',
+      ...(analysis.messagingPatterns.length > 0
+        ? ['Message broker integration tests with test consumers'] : []),
     ],
-    architectureRef: findArchitectureSection(content, 'test', 'quality'),
-    codeExamples: '',
+    architectureRef: findArchitectureSection(content, 'integration', 'test', 'api'),
+    codeExamples: extractCodeBlock(content, 'supertest', 'request(app)', 'testcontainer') || '',
     constraints: [
-      'Coverage: >80% lines, >90% branch on critical paths',
-      'Parallel test execution with isolated DB schema per suite',
+      'Each test suite manages its own DB schema/state — no cross-suite contamination',
+      'Test timeouts: 30s for integration, 60s for DB-heavy tests',
+      'Always clean up test data in afterAll/afterEach hooks',
+    ],
+  }],
+
+  // Testing — E2E
+  'playwright': (analysis, content) => [{
+    name: 'playwright-e2e-testing',
+    agentTypes: ['E2E_TEST_ENGINEER' as AgentType],
+    category: 'testing',
+    description: 'End-to-end testing with Playwright for full user flow verification.',
+    patterns: [
+      'Page Object Model (POM) for reusable page interactions',
+      'Visual regression testing with screenshot comparison',
+      'Cross-browser testing: Chromium, Firefox, WebKit',
+      'Mobile viewport testing for responsive layouts',
+      'Network request interception for test isolation',
+    ],
+    architectureRef: findArchitectureSection(content, 'e2e', 'end-to-end', 'playwright'),
+    codeExamples: extractCodeBlock(content, 'playwright', 'page.goto', 'test(') || '',
+    constraints: [
+      'All E2E tests must use Page Object Model — no raw selectors in test files',
+      'Use data-testid attributes for element selection, never CSS classes',
+      'Test timeouts: 120s maximum for E2E flows',
+      'Each test starts from a clean state (login, seed data)',
+      'WCAG 2.1 AA accessibility checks in E2E where applicable',
+    ],
+  }],
+
+  // Testing — Performance
+  'k6': (analysis, content) => [{
+    name: 'k6-performance-testing',
+    agentTypes: ['PERFORMANCE_TEST_ENGINEER' as AgentType],
+    category: 'testing',
+    description: 'Performance and load testing with k6 for API throughput and latency verification.',
+    patterns: [
+      'k6 scenarios: smoke, load, stress, soak, spike',
+      'Custom metrics for business-critical endpoints',
+      'Threshold-based pass/fail criteria',
+      'Ramp-up and ramp-down VU patterns',
+      ...(analysis.apiPatterns.includes('WebSocket real-time communication')
+        ? ['WebSocket load testing with concurrent connections'] : []),
+    ],
+    architectureRef: findArchitectureSection(content, 'performance', 'load', 'benchmark'),
+    codeExamples: extractCodeBlock(content, 'k6', 'http.get', 'check(') || '',
+    constraints: [
+      'Define thresholds: p95 latency, error rate, throughput',
+      'Smoke test: 1 VU, verify basic functionality under load tooling',
+      'Load test: target VU count from architecture SLA requirements',
+      'Never run performance tests against production without explicit approval',
     ],
   }],
 
@@ -378,6 +459,11 @@ const TECH_ALIASES: Record<string, string> = {
   'grafana': 'opentelemetry',
   'vitest': 'jest',
   'mocha': 'jest',
+  'cypress': 'playwright',
+  'selenium': 'playwright',
+  'jmeter': 'k6',
+  'artillery': 'k6',
+  'gatling': 'k6',
   'elasticache': 'redis',
 };
 
@@ -431,6 +517,53 @@ export function generateSkillBlueprints(
       if (!generatedNames.has(skill.name)) {
         blueprints.push(skill);
         generatedNames.add(skill.name);
+      }
+    }
+  }
+
+  // Always generate test skills if not already covered by explicit tech stack
+  if (!generatedNames.has('unit-testing')) {
+    // Default to jest-based unit testing
+    const jestGenerator = TECH_SKILL_MAP['jest'];
+    if (jestGenerator) {
+      for (const skill of jestGenerator(analysis, architectureContent)) {
+        if (!generatedNames.has(skill.name)) {
+          blueprints.push(skill);
+          generatedNames.add(skill.name);
+        }
+      }
+    }
+  }
+  if (!generatedNames.has('api-integration-testing')) {
+    const supertestGenerator = TECH_SKILL_MAP['supertest'];
+    if (supertestGenerator) {
+      for (const skill of supertestGenerator(analysis, architectureContent)) {
+        if (!generatedNames.has(skill.name)) {
+          blueprints.push(skill);
+          generatedNames.add(skill.name);
+        }
+      }
+    }
+  }
+  if (!generatedNames.has('playwright-e2e-testing')) {
+    const playwrightGenerator = TECH_SKILL_MAP['playwright'];
+    if (playwrightGenerator) {
+      for (const skill of playwrightGenerator(analysis, architectureContent)) {
+        if (!generatedNames.has(skill.name)) {
+          blueprints.push(skill);
+          generatedNames.add(skill.name);
+        }
+      }
+    }
+  }
+  if (!generatedNames.has('k6-performance-testing')) {
+    const k6Generator = TECH_SKILL_MAP['k6'];
+    if (k6Generator) {
+      for (const skill of k6Generator(analysis, architectureContent)) {
+        if (!generatedNames.has(skill.name)) {
+          blueprints.push(skill);
+          generatedNames.add(skill.name);
+        }
       }
     }
   }
